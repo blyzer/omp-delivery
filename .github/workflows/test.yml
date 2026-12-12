@@ -68,3 +68,9 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: fabric-host
       - run: bun scripts/host-test.js fabric-host
+      - name: Build and host-test the optional native providers
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.100.1
+          node native/build.mjs
+          bun scripts/host-test.js fabric-host --native

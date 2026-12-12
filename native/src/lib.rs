@@ -20,6 +20,29 @@ fn error(err: anyhow::Error) -> napi::Error {
     napi::Error::from_reason(err.to_string())
 }
 
+async fn blocking<T, F>(f: F) -> napi::Result<T>
+where
+    F: FnOnce() -> Result<T> + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|err| error(err.into()))?
+        .map_err(error)
+}
+
+fn delivery_workspace_name(name: &str) -> Result<&str> {
+    ensure!(
+        name.len() == "delivery-".len() + 36
+            && name.starts_with("delivery-")
+            && name.as_bytes()[9..]
+                .iter()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-')),
+        "Expected a delivery workspace"
+    );
+    Ok(name)
+}
+
 #[napi(object)]
 pub struct Origin {
     pub fetch: String,
@@ -28,7 +51,7 @@ pub struct Origin {
 
 #[napi]
 pub async fn git_origin(cwd: String) -> napi::Result<Origin> {
-    origin(gix::discover(cwd).map_err(|e| error(e.into()))?).map_err(error)
+    blocking(move || origin(gix::discover(cwd)?)).await
 }
 fn origin(repo: gix::Repository) -> Result<Origin> {
     let remote = repo.find_remote("origin")?;
@@ -51,7 +74,7 @@ pub struct Status {
 }
 #[napi]
 pub async fn git_strict_status(cwd: String) -> napi::Result<Status> {
-    fn read(cwd: String) -> Result<Status> {
+    blocking(move || {
         let repo = git(&cwd)?;
         let revision = repo.head_id()?.detach();
         let mut changes = repo
@@ -68,8 +91,8 @@ pub async fn git_strict_status(cwd: String) -> napi::Result<Status> {
             revision: revision.to_string(),
             clean,
         })
-    }
-    read(cwd).map_err(error)
+    })
+    .await
 }
 
 fn load(cwd: &str) -> Result<Workspace> {
@@ -170,16 +193,16 @@ pub async fn jj_add(cwd: String, path: String, name: String) -> napi::Result<boo
                 !commit.has_conflict(),
                 "Cannot lease a conflicting working copy"
             );
+            let root = ws.workspace_root().canonicalize()?;
+            let parent = target
+                .parent()
+                .context("Invalid workspace target")?
+                .canonicalize()?;
             ensure!(
-                target.is_absolute()
-                    && !target
-                        .parent()
-                        .context("Invalid workspace target")?
-                        .canonicalize()?
-                        .starts_with(ws.workspace_root()),
+                target.is_absolute() && !parent.starts_with(&root),
                 "Expected external workspace path"
             );
-            let name = WorkspaceName::new(&name);
+            let name = WorkspaceName::new(delivery_workspace_name(&name)?);
             ensure!(
                 repo.view().get_wc_commit_id(name).is_none(),
                 "Workspace already exists"
@@ -216,9 +239,9 @@ pub async fn jj_forget(cwd: String, name: String) -> napi::Result<bool> {
         tokio::runtime::Handle::current().block_on(async move {
             let ws = load(&cwd)?;
             let repo = ws.load_at_head().await?;
-            let name = WorkspaceName::new(&name);
+            let name = WorkspaceName::new(delivery_workspace_name(&name)?);
             ensure!(
-                name != ws.workspace_name() && name.as_str().starts_with("delivery-"),
+                name != ws.workspace_name(),
                 "Expected a delivery workspace"
             );
             let mut tx = repo.start_transaction();
@@ -250,38 +273,38 @@ fn git(cwd: &str) -> Result<gix::Repository> {
 }
 #[napi]
 pub async fn git_root(cwd: String) -> napi::Result<String> {
-    git(&cwd)
-        .map_err(error)?
-        .workdir()
-        .and_then(Path::to_str)
-        .map(str::to_owned)
-        .ok_or_else(|| error(anyhow::anyhow!("Invalid Git root")))
+    blocking(move || {
+        git(&cwd)?
+            .workdir()
+            .and_then(Path::to_str)
+            .map(str::to_owned)
+            .context("Invalid Git root")
+    })
+    .await
 }
 #[napi]
 pub async fn git_head(cwd: String) -> napi::Result<String> {
-    git(&cwd)
-        .map_err(error)?
-        .head_id()
-        .map(|id| id.to_string())
-        .map_err(|e| error(e.into()))
+    blocking(move || Ok(git(&cwd)?.head_id()?.to_string())).await
 }
 #[napi]
 pub async fn git_tree(cwd: String, revision: String) -> napi::Result<String> {
-    fn tree(cwd: String, revision: String) -> Result<String> {
+    blocking(move || {
         let repo = git(&cwd)?;
         let commit = repo.find_commit(revision.parse::<gix::ObjectId>()?)?;
         Ok(commit.tree_id()?.to_string())
-    }
-    tree(cwd, revision).map_err(error)
+    })
+    .await
 }
 #[napi]
 pub async fn jj_root(cwd: String) -> napi::Result<String> {
-    load(&cwd)
-        .map_err(error)?
-        .workspace_root()
-        .to_str()
-        .map(str::to_owned)
-        .ok_or_else(|| error(anyhow::anyhow!("Invalid JJ root")))
+    blocking(move || {
+        load(&cwd)?
+            .workspace_root()
+            .to_str()
+            .map(str::to_owned)
+            .context("Invalid JJ root")
+    })
+    .await
 }
 #[napi]
 pub async fn jj_origin(cwd: String) -> napi::Result<Origin> {
