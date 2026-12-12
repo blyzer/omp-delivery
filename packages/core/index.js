@@ -10,7 +10,9 @@ import {
 } from "omp-delivery-contracts";
 import { Runtime } from "./runtime.js";
 export { Runtime };
-export { nativeRepo, run, api } from "./io.js";
+export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
+export { nativeRepo, remotes } from "./vcs.js";
+export { run, api } from "./io.js";
 
 const hosts = {
   github: "github.com",
@@ -48,13 +50,51 @@ export function settings() {
     throw e;
   }
 }
+function validateOverrides(overrides) {
+  const object = (value) =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  check(object(overrides), "Expected overrides object");
+  for (const [key, value] of Object.entries(overrides)) {
+    if (key === "providers") {
+      check(object(value), "Expected providers object");
+      for (const [id, config] of Object.entries(value)) {
+        check(
+          ["git", "jj", "github"].includes(id) && object(config),
+          "Invalid provider " + id,
+        );
+        check(
+          !Object.hasOwn(overrides, id),
+          "Conflicting adapter and providers for " + id,
+        );
+        for (const [kind, provider] of Object.entries(config)) {
+          check(
+            ["sdk", "mcp"].includes(kind) &&
+              (provider === undefined || object(provider)),
+            "Invalid provider type " + kind,
+          );
+        }
+      }
+    } else {
+      check(
+        (key === "checkRunner" || Object.hasOwn(special, key)) &&
+          typeof value === "function",
+        "Invalid override " + key,
+      );
+    }
+  }
+}
 export function delivery(options, overrides = {}) {
+  validateOverrides(overrides);
   const c = {
     vcs: "git",
     actions: [],
     stateDir: join(homedir(), ".omp", "delivery-evidence"),
     ...structuredClone(options),
   };
+  check(
+    c.cliFallback === undefined || typeof c.cliFallback === "boolean",
+    "Expected boolean cliFallback",
+  );
   check(["git", "jj"].includes(c.vcs), "Choose git or jj");
   const runtime = new Runtime();
   check(Array.isArray(c.actions), "actions must be a list");
@@ -100,10 +140,15 @@ export function delivery(options, overrides = {}) {
         (a) => actions.has(a) || (a === "pull" && actions.has("readiness")),
       )
     : [];
-  const load = (id) => async () =>
-    overrides[id]
-      ? overrides[id](c)
-      : (await import("omp-delivery-" + id)).create(c);
+  const load = (id) => async () => {
+    if (overrides[id]) return overrides[id](c);
+    const adapter =
+      id === "git"
+        ? await import("./git.js")
+        : await import("omp-delivery-" + id);
+    const { sdk, mcp } = overrides.providers?.[id] ?? {};
+    return adapter.create({ ...c, sdk, mcp });
+  };
   const setup = Promise.all(
     [
       [c.vcs, vcsMethods],
@@ -171,7 +216,14 @@ export function delivery(options, overrides = {}) {
       await target(ctx);
     }
     const { evidence } = await import("./evidence.js");
-    return evidence(name, c, ctx, () => call(c.vcs, "snapshot", {}, ctx), pull);
+    return evidence(
+      name,
+      c,
+      ctx,
+      () => call(c.vcs, "snapshot", {}, ctx),
+      pull,
+      overrides.checkRunner,
+    );
   }
   const guard = c.protectPR
     ? async (event, ctx) => {

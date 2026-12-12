@@ -1,5 +1,5 @@
-import { run } from "omp-delivery-core";
-import { check, project, positive } from "omp-delivery-contracts";
+import { run, api, bindMcp, selectProvider } from "omp-delivery-core";
+import { check, project, positive, endpoint } from "omp-delivery-contracts";
 const query = `query($owner:String!, $name:String!, $pr:Int!){
  repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$pr){
  state headRefOid url isDraft reviewDecision
@@ -7,27 +7,63 @@ const query = `query($owner:String!, $name:String!, $pr:Int!){
  checkRunCountsByState{state count} statusContextCountsByState{state count}
  }}}}}
  }}}`;
+export function fromMcp(client, tools) {
+  return bindMcp(client, tools, ["pull", "rules", "releases"], "GitHub");
+}
 export function create(config) {
   const [owner, name, ...extra] = project(config.repo).split("/");
   check(!extra.length, "Expected owner/repo");
   const host = config.host ?? "github.com";
-  const gh = (ctx, ...args) =>
-    (ctx.run ?? run)("gh", ["api", "--hostname", host, ...args], ctx);
+  endpoint(host, config.repo);
+  const cloud = host === "github.com";
+  const base = cloud
+    ? "https://api.github.com/"
+    : "https://" + host + "/api/v3/";
+  const read = selectProvider(config, "GitHub");
+  async function request(op, ctx, path, payload) {
+    const tokenEnv =
+      config.tokenEnv ??
+      (cloud
+        ? ["GH_TOKEN", "GITHUB_TOKEN"].find((key) => process.env[key])
+        : undefined);
+    if (config.sdk?.[op] || (!tokenEnv && config.mcp?.[op]))
+      return read(op, ctx, undefined, {
+        host,
+        repo: config.repo,
+        path,
+        payload,
+      });
+    if (tokenEnv || (!payload && config.cliFallback === false)) {
+      if (tokenEnv)
+        check(process.env[tokenEnv], "Missing configured GitHub token");
+      return api(base, tokenEnv, ctx)(path, payload);
+    }
+    return read(op, ctx, async () => {
+      const args = payload
+        ? [
+            "graphql",
+            "-f",
+            "query=" + query,
+            "-f",
+            "owner=" + owner,
+            "-f",
+            "name=" + name,
+            "-F",
+            "pr=" + payload.variables.pr,
+          ]
+        : [path];
+      return JSON.parse(
+        await (ctx.run ?? run)("gh", ["api", "--hostname", host, ...args], ctx),
+      );
+    });
+  }
   return {
     async pull({ pr }, ctx) {
-      const response = JSON.parse(
-        await gh(
-          ctx,
-          "graphql",
-          "-f",
-          "query=" + query,
-          "-f",
-          "owner=" + owner,
-          "-f",
-          "name=" + name,
-          "-F",
-          "pr=" + positive(pr),
-        ),
+      const response = await request(
+        "pull",
+        ctx,
+        cloud ? "graphql" : "/api/graphql",
+        { query, variables: { owner, name, pr: positive(pr) } },
       );
       const repo = response.data?.repository;
       check(
@@ -68,11 +104,13 @@ export function create(config) {
       };
     },
     async rules(_, ctx) {
-      return JSON.parse(await gh(ctx, "repos/" + config.repo + "/rulesets"));
+      return request("rules", ctx, "repos/" + config.repo + "/rulesets");
     },
     async releases(_, ctx) {
-      return JSON.parse(
-        await gh(ctx, "repos/" + config.repo + "/releases?per_page=10"),
+      return request(
+        "releases",
+        ctx,
+        "repos/" + config.repo + "/releases?per_page=10",
       );
     },
   };

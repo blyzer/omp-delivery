@@ -1,6 +1,6 @@
 import { delivery, settings } from "omp-delivery-core";
-export function register(omp, config) {
-  const app = delivery(config);
+export function register(omp, config, overrides) {
+  const app = delivery(config, overrides);
   if (app.guard) omp.on("tool_call", app.guard);
   for (const d of app.descriptors) {
     const T = omp.typebox.Type;
