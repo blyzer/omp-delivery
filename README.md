@@ -11,7 +11,16 @@ npm ci --offline --ignore-scripts
 npm run check
 ```
 
-Keep the workspace and its linked packages together. Select **one** entry point, either `packages/omp/index.js` for OMP tools or `packages/fabric/index.js` for a Fabric provider. Configure the absolute entry path in OMP's extensions list or start a session with the command below. Use a trusted private config outside the repository being analyzed. Edit the example's root and repository before enabling writes or verification.
+Published packages live on the public npm registry (`registry.npmjs.org`). [omppackages.com](https://omppackages.com) is a catalog over that registry; installable entries `omp-delivery-omp` and `omp-delivery-fabric` carry omp keywords so they can appear there after sync. Supporting packages publish without catalog keywords.
+
+```sh
+omp plugin install omp-delivery-omp
+# or: omp plugin install omp-delivery-fabric
+```
+
+From this repo, `npm run publish:packages` dry-runs a publish; `npm run publish:packages:yes` publishes when `NODE_AUTH_TOKEN` or `NPM_TOKEN` is set. The Publish workflow mirrors that via the `NPM_TOKEN` GitHub Actions secret.
+
+Keep the workspace and its linked packages together for local development. Select **one** entry point, either `packages/omp/index.js` for OMP tools or `packages/fabric/index.js` for a Fabric provider. Configure the absolute entry path in OMP's extensions list or start a session with the command below. Use a trusted private config outside the repository being analyzed. Edit the example's root and repository before enabling writes or verification.
 
 ```sh
 export OMP_DELIVERY_CONFIG="$HOME/.omp/delivery.json"
