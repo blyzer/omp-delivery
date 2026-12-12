@@ -8,6 +8,8 @@
   ],
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node scripts/check.js && npm test"
+    "check": "node scripts/check.js && npm test",
+    "publish:packages": "node scripts/publish.js --dry-run",
+    "publish:packages:yes": "node scripts/publish.js --yes"
   }
 }

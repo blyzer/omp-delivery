@@ -1,14 +1,32 @@
 {
   "name": "omp-delivery-azure",
   "version": "0.1.0",
+  "description": "Azure DevOps pull and reviewers adapters for OMP Delivery.",
   "type": "module",
   "exports": "./index.js",
   "main": "./index.js",
+  "files": [
+    "*.js"
+  ],
+  "license": "MIT",
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
     "omp-delivery-core": "0.1.0",
     "omp-delivery-contracts": "0.1.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/blyzer/omp-delivery.git",
+    "directory": "packages/azure"
+  },
+  "homepage": "https://github.com/blyzer/omp-delivery#readme",
+  "bugs": {
+    "url": "https://github.com/blyzer/omp-delivery/issues"
   }
 }
