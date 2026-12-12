@@ -62,23 +62,10 @@ export function create() {
     },
     async origin(_, ctx) {
       const dir = await jj(ctx, "git", "root");
-      const [fetch, push] = await Promise.all(
-        [[], ["--push"]].map((flags) =>
-          run(
-            "git",
-            [
-              "--git-dir",
-              dir,
-              "remote",
-              "get-url",
-              ...flags,
-              "--all",
-              "origin",
-            ],
-            ctx,
-          ),
-        ),
-      );
+      const lookup = (...flags) =>
+        run("git", ["--git-dir", dir, "remote", "get-url", ...flags, "--all", "origin"], ctx);
+      const fetch = await lookup();
+      const push = await lookup("--push");
       check(
         remote(fetch) === remote(push),
         "Different fetch and push destinations",

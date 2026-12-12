@@ -12,7 +12,7 @@ function repo(t) {
   const cwd = mkdtempSync(join(tmpdir(), "delivery-"));
   const stateDir = mkdtempSync(join(tmpdir(), "certs-"));
   t.after(() =>
-    [cwd, stateDir].forEach((p) => rmSync(p, { recursive: true, force: true })),
+    [cwd, stateDir].forEach((p) => rmSync(p, { recursive: true, force: true, maxRetries: 5 })),
   );
   const git = (...args) =>
     execFileSync(

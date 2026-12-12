@@ -3,20 +3,12 @@ import { check, remote } from "omp-delivery-contracts";
 const git = (ctx, ...args) =>
   run("git", ["--no-replace-objects", "--no-optional-locks", ...args], ctx);
 export async function remotes(ctx, dir) {
-  const urls = await Promise.all(
-    [[], ["--push"]].map((flags) =>
-      git(
-        ctx,
-        ...(dir ? ["--git-dir", dir] : []),
-        "remote",
-        "get-url",
-        ...flags,
-        "--all",
-        "origin",
-      ),
-    ),
-  );
-  const [fetch, push] = urls.map(remote);
+  const prefix = dir ? ["--git-dir", dir] : [];
+  // Avoid leaving a second Git process running if origin is absent.
+  const lookup = (...flags) =>
+    git(ctx, ...prefix, "remote", "get-url", ...flags, "--all", "origin");
+  const fetch = remote(await lookup());
+  const push = remote(await lookup("--push"));
   check(fetch === push, "Different fetch and push destinations");
   return fetch;
 }
