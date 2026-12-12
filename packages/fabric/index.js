@@ -1,6 +1,6 @@
 import { delivery, settings } from "omp-delivery-core";
-export function provider(config) {
-  const app = delivery(config);
+export function provider(config, overrides) {
+  const app = delivery(config, overrides);
   return {
     name: "delivery",
     description: "Configured delivery actions",

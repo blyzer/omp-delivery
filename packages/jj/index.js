@@ -1,84 +1,130 @@
 import { run, nativeRepo, remotes } from "omp-delivery-core";
-import { check } from "omp-delivery-contracts";
+import { check, remote } from "omp-delivery-contracts";
+import { select } from "./provider.js";
+export { fromMcp } from "./provider.js";
+import { isAbsolute } from "node:path";
 const jj = (ctx, ...args) =>
   run("jj", ["--no-pager", "--color", "never", ...args], ctx);
-export function create() {
+export function create(options = {}) {
+  const read = select(options);
   return {
     async snapshot(_, ctx) {
-      const workspace = await nativeRepo(ctx.cwd, "jj");
-      const root = workspace?.root() ?? (await jj(ctx, "root"));
-      const row = await jj(
-        ctx,
-        "log",
-        "--no-graph",
-        "-r",
-        "@",
-        "-T",
-        'commit_id ++ "|" ++ change_id ++ "|" ++ conflict ++ "|" ++ empty',
-      );
-      const [revision, changeId, conflict, empty] = row.split("|");
+      const value = await read("snapshot", ctx, async () => {
+        const workspace = await nativeRepo(ctx.cwd, "jj");
+        const root = workspace?.root() ?? (await jj(ctx, "root"));
+        const row = await jj(
+          ctx,
+          "log",
+          "--no-graph",
+          "-r",
+          "@",
+          "-T",
+          'commit_id ++ "|" ++ change_id ++ "|" ++ conflict ++ "|" ++ empty',
+        );
+        const [revision, changeId, conflict, empty] = row.split("|");
+        check(
+          ["true", "false"].includes(conflict) &&
+            ["true", "false"].includes(empty),
+          "Invalid JJ flags",
+        );
+        return {
+          root,
+          revision,
+          changeId,
+          conflict: conflict === "true",
+          empty: empty === "true",
+        };
+      });
+      const { root, revision, changeId, conflict, empty } = value;
       check(
-        /^[a-f0-9]{40,64}$/.test(revision) &&
-          changeId &&
-          ["false", "true"].includes(conflict),
+        typeof root === "string" &&
+          isAbsolute(root) &&
+          typeof revision === "string" &&
+          /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision) &&
+          typeof changeId === "string" &&
+          /^[k-z]{32}$/.test(changeId) &&
+          typeof conflict === "boolean" &&
+          typeof empty === "boolean",
         "Invalid JJ snapshot",
       );
-      return {
-        vcs: "jj",
-        root,
-        revision,
-        changeId,
-        clean: conflict === "false",
-        empty: empty === "true",
-      };
+      return { vcs: "jj", root, revision, changeId, clean: !conflict, empty };
     },
     async status(_, ctx) {
       const repo = await nativeRepo(ctx.cwd, "jj");
       return repo?.statusSummary
         ? repo.statusSummary(ctx.signal)
-        : jj(ctx, "status");
+        : read("status", ctx, () => jj(ctx, "status"));
     },
     async diff(_, ctx) {
       const workspace = await nativeRepo(ctx.cwd, "jj");
       return workspace?.diffText
         ? workspace.diffText([], true, ctx.signal)
-        : jj(ctx, "diff", "--git");
+        : read("diff", ctx, () => jj(ctx, "diff", "--git"));
     },
     async bookmarks(_, ctx) {
-      return jj(ctx, "bookmark", "list");
+      return read("bookmarks", ctx, () => jj(ctx, "bookmark", "list"));
     },
     async workspaces(_, ctx) {
-      return jj(ctx, "workspace", "list");
+      return read("workspaces", ctx, () => jj(ctx, "workspace", "list"));
     },
     async operations(_, ctx) {
-      return jj(ctx, "op", "log", "--limit", "15", "--no-graph");
+      return read("operations", ctx, () =>
+        jj(ctx, "op", "log", "--limit", "15", "--no-graph"),
+      );
     },
     async stack(_, ctx) {
-      return jj(
-        ctx,
-        "log",
-        "-r",
-        "ancestors(@, 20)",
-        "--no-graph",
-        "-T",
-        "builtin_log_oneline",
+      return read("stack", ctx, () =>
+        jj(
+          ctx,
+          "log",
+          "-r",
+          "ancestors(@, 20)",
+          "--no-graph",
+          "-T",
+          "builtin_log_oneline",
+        ),
       );
     },
     async origin(_, ctx) {
-      const dir = await jj(ctx, "git", "root");
-      return remotes(ctx, dir);
+      if (options.sdk?.origin || options.mcp?.origin) {
+        const { fetch, push } = await read("origin", ctx);
+        check(
+          typeof fetch === "string" &&
+            typeof push === "string" &&
+            remote(fetch) === remote(push),
+          "Different fetch and push destinations",
+        );
+        return remote(fetch);
+      }
+      return read("origin", ctx, async () => {
+        const dir = await jj(ctx, "git", "root");
+        return remotes(ctx, dir);
+      });
     },
   };
 }
 
 // Acquired by trusted host code. The cleanup closure belongs to the creator
 // even when a newer provider is selected while the workspace is active.
-export async function workspace(ctx, parent) {
+export async function workspace(ctx, parent, options = {}) {
+  const read = select(options);
+  const writer = [options.sdk, options.mcp].find((p) => p?.add || p?.forget);
+  if (writer)
+    check(
+      typeof writer.add === "function" && typeof writer.forget === "function",
+      "Incomplete JJ workspace provider",
+    );
+  const add = writer?.add.bind(writer);
+  const forget = writer?.forget.bind(writer);
+  check(writer || options.jjCli !== false, "Missing JJ workspace provider");
+  ctx.signal?.throwIfAborted();
   const { mkdtemp, realpath } = await import("node:fs/promises");
   const { join, isAbsolute, relative, sep } = await import("node:path");
   const { randomUUID } = await import("node:crypto");
   const native = await nativeRepo(ctx.cwd, "jj");
-  const root = await realpath(native?.root() ?? (await jj(ctx, "root")));
+  const root = await realpath(
+    native?.root() ?? (await read("root", ctx, () => jj(ctx, "root"))),
+  );
   const base = await realpath(parent);
   const rel = relative(root, base);
   check(
@@ -88,28 +134,48 @@ export async function workspace(ctx, parent) {
   const dir = await mkdtemp(join(base, "delivery-jj-"));
   const name = "delivery-" + randomUUID();
   const cwd = join(dir, "workspace");
-  await jj(
-    ctx,
-    "workspace",
-    "add",
-    "--no-colocate",
-    "--name",
-    name,
-    "-r",
-    "@",
-    cwd,
-  );
+  if (add)
+    check(
+      (await add({
+        cwd: ctx.cwd,
+        signal: ctx.signal,
+        name,
+        path: cwd,
+        revision: "@",
+        colocate: false,
+      })) === true,
+      "JJ workspace creation failed",
+    );
+  else
+    await jj(
+      ctx,
+      "workspace",
+      "add",
+      "--no-colocate",
+      "--name",
+      name,
+      "-r",
+      "@",
+      cwd,
+    );
   let releasing;
   return {
     cwd,
     name,
     release() {
-      releasing ??= jj(
-        { ...ctx, cwd: root, signal: undefined },
-        "workspace",
-        "forget",
-        name,
-      );
+      releasing ??= forget
+        ? Promise.resolve().then(async () =>
+            check(
+              (await forget({ cwd: root, name })) === true,
+              "JJ workspace release failed",
+            ),
+          )
+        : jj(
+            { ...ctx, cwd: root, signal: undefined },
+            "workspace",
+            "forget",
+            name,
+          );
       return releasing;
     },
   };

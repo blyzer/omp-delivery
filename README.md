@@ -42,7 +42,7 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 | contracts | Schemas, project names, remote normalization, CI | No host dependency |
 | core | target, claim, verify, freshness, readiness | Trusted policy and session checks |
 | git | snapshot, status, diff, origin | OMP root, HEAD, tree, status and diff when available. Git CLI checks cleanliness and origin |
-| jj | snapshot, status, diff, origin, operations, bookmarks, workspaces, stack | OMP JJ root, status and diff when available, JJ CLI for change IDs and workspace operations |
+| jj | snapshot, status, diff, origin, operations, bookmarks, workspaces, stack | OMP JJ root, status and diff when available, SDK or MCP for change IDs and workspace operations, optional CLI fallback |
 | github | pull, rules, releases | Authenticated gh CLI, exact PR commit and status rollup |
 | gitlab | pull, pipelines, approvals | GitLab REST v4, exact MR head pipeline |
 | bitbucket | pull, pipelines, restrictions | Bitbucket Cloud REST 2.0 |
@@ -71,7 +71,7 @@ Evidence lives under `~/.omp/delivery-evidence` by default. The latest record pe
 
 See [the executable example](examples/pipeline.js). `Runtime.install` accepts an action contract and an async loader. `installPipeline` installs one configured Delivery instance. A plan resolves all required actions before execution. A failed gate ends the plan. An error propagates without retries. Running consumers retain the old instance while a replacement activates. A failed loader keeps the prior binding. Lazy vendor clients and network access can still fail when invoked. Programmatic replacement applies to the runtime API, not arbitrary OMP hooks. Trust custom loaders as executable code.
 
-Use the JJ package's programmatic `workspace(ctx, parent)` to create a named workspace from @ under an existing external directory. Its release closure forgets the workspace and retains files for inspection. JJ reads can snapshot working files. Pure JJ status, commit identity, operation log and workspace handling require a recent JJ CLI. In colocated repositories explicitly choose `vcs: "jj"` or `vcs: "git"`. A new empty JJ working copy may have a different revision from its published parent and will then block readiness. No implicit conversion or cross-backend fallback is attempted.
+Use the JJ package's programmatic `workspace(ctx, parent)` to create a named workspace from @ under an existing external directory. Its release closure forgets the workspace and retains files for inspection. JJ reads can snapshot working files. For operations missing from OMP, supply an SDK adapter or connected MCP client. Set `jjCli: false` to block Delivery’s JJ CLI fallback. See [JJ provider setup](docs/jj.md). In colocated repositories explicitly choose `vcs: "jj"` or `vcs: "git"`. A new empty JJ working copy may have a different revision from its published parent and will then block readiness. No implicit conversion or cross-backend fallback is attempted.
 
 ## Validation
 
