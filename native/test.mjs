@@ -115,6 +115,33 @@ try {
       (await jjApp.invoke("target", {}, { cwd })).repository,
       "github.com/fork/project",
     );
+    const leaseName = "delivery-00000000-0000-4000-8000-000000000000";
+    await assert.rejects(
+      () =>
+        jj.add({
+          cwd,
+          path: join(cwd, "inside"),
+          name: leaseName,
+          revision: "@",
+          colocate: false,
+        }),
+      /Expected external workspace path/,
+    );
+    assert.throws(
+      () =>
+        jj.add({
+          cwd,
+          path: join(parent, "bad-name"),
+          name: "delivery-not-a-uuid",
+          revision: "@",
+          colocate: false,
+        }),
+      /Invalid workspace lease/,
+    );
+    assert.throws(
+      () => jj.forget({ cwd, name: "delivery-not-a-uuid" }),
+      /Invalid workspace lease/,
+    );
     const lease = await workspace({ cwd }, parent, {
       sdk: jj,
       cliFallback: false,
