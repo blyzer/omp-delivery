@@ -5,7 +5,7 @@ import { check, positive } from "omp-delivery-contracts";
 import { run } from "./io.js";
 const digest = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
-export async function evidence(action, c, ctx, snapshot, pull) {
+export async function evidence(action, c, ctx, snapshot, pull, checkRunner) {
   const before = await snapshot();
   check(before.clean, "Dirty or conflicting checkout");
   const key = digest([
@@ -110,11 +110,16 @@ export async function evidence(action, c, ctx, snapshot, pull) {
     await save(record);
     const outputs = [];
     for (const [cmd, ...args] of c.checks) {
-      const text = await run(cmd, args, {
+      check(
+        checkRunner || c.cliFallback !== false,
+        "Missing verification runner",
+      );
+      const text = await (checkRunner ?? run)(cmd, args, {
         ...ctx,
         cwd: before.root,
         timeout: c.timeoutMs ?? 120000,
       });
+      check(typeof text === "string", "Expected successful check output");
       outputs.push(digest(text));
     }
     const after = await snapshot();

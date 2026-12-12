@@ -31,7 +31,7 @@ With the standalone entry these tools are named `delivery_target` and `delivery_
 
 ## Packages and actions
 
-Under Bun, Delivery looks for OMP’s native VCS bindings in the OMP installation and extension dependencies. For a separate installation, set `OMP_DELIVERY_HOST_ROOT` to a trusted absolute directory containing OMP’s node_modules. Never point it at an untrusted checkout. Node uses the CLI. Missing bindings allow CLI fallback by default. Native operation errors propagate.
+Under Bun, Delivery looks for OMP’s native VCS bindings in the OMP installation and extension dependencies. For a separate installation, set `OMP_DELIVERY_HOST_ROOT` to a trusted absolute directory containing OMP’s node_modules. Never point it at an untrusted checkout. Node uses supplied providers and direct APIs. Set `cliFallback: false` to disable Delivery’s local command fallback across Git, JJ, GitHub and verification. The default permits fallback for missing capabilities. Provider failures propagate. See [provider setup](docs/providers.md).
 
 Git loads on demand from core unless you supply an override. Existing `omp-delivery-git` imports still work through a compatibility export. No separate Git adapter install is required.
 
@@ -41,9 +41,9 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 |---|---|---|
 | contracts | Schemas, project names, remote normalization, CI | No host dependency |
 | core | target, claim, verify, freshness, readiness | Trusted policy and session checks |
-| git | snapshot, status, diff, origin | OMP root, HEAD, tree, status and diff when available. Git CLI checks cleanliness and origin |
+| git | snapshot, status, diff, origin | OMP root, HEAD, tree, status and diff when available. SDK or MCP for strict cleanliness and origin before CLI fallback |
 | jj | snapshot, status, diff, origin, operations, bookmarks, workspaces, stack | OMP JJ root, status and diff when available, SDK or MCP for change IDs and workspace operations, optional CLI fallback |
-| github | pull, rules, releases | Authenticated gh CLI, exact PR commit and status rollup |
+| github | pull, rules, releases | Direct GraphQL and REST, exact PR commit and status rollup |
 | gitlab | pull, pipelines, approvals | GitLab REST v4, exact MR head pipeline |
 | bitbucket | pull, pipelines, restrictions | Bitbucket Cloud REST 2.0 |
 | forgejo | pull, releases, reviews | Forgejo API v1, including Codeberg |
@@ -51,7 +51,7 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 | omp | Tool registration and optional PR guard | OMP TypeBox tool schemas |
 | fabric | Versioned provider discovery and optional PR guard | Unmodified Fabric registry |
 
-Vendor list actions return the first page. All PR/MR actions use a positive integer `pr`. Supply a token **environment variable name** via `tokenEnv` for REST adapters. GitHub uses the signed-in gh host. Validate self-managed hostnames before granting credentials. Network requests reject redirects. Failed requests throw, or produce a blocked readiness result. This is a read-side integration. Existing OMP or external tools own publishing, PR creation and merge operations.
+Vendor list actions return the first page. All PR/MR actions use a positive integer `pr`. Supply a token **environment variable name** via `tokenEnv` for REST adapters. GitHub.com also recognizes GH_TOKEN and GITHUB_TOKEN. Configure tokenEnv for private REST resources and GitHub Enterprise. Validate self-managed hostnames before granting credentials. Network requests reject redirects. Failed requests throw, or produce a blocked readiness result. This is a read-side integration. Existing OMP or external tools own publishing, PR creation and merge operations.
 
 ## Verification and readiness
 

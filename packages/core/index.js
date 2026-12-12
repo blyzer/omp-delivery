@@ -10,6 +10,7 @@ import {
 } from "omp-delivery-contracts";
 import { Runtime } from "./runtime.js";
 export { Runtime };
+export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
 export { nativeRepo, remotes } from "./vcs.js";
 export { run, api } from "./io.js";
 
@@ -56,6 +57,10 @@ export function delivery(options, overrides = {}) {
     stateDir: join(homedir(), ".omp", "delivery-evidence"),
     ...structuredClone(options),
   };
+  check(
+    c.cliFallback === undefined || typeof c.cliFallback === "boolean",
+    "Expected boolean cliFallback",
+  );
   check(["git", "jj"].includes(c.vcs), "Choose git or jj");
   const runtime = new Runtime();
   check(Array.isArray(c.actions), "actions must be a list");
@@ -107,7 +112,8 @@ export function delivery(options, overrides = {}) {
       id === "git"
         ? await import("./git.js")
         : await import("omp-delivery-" + id);
-    return adapter.create(c);
+    const { sdk, mcp } = overrides.providers?.[id] ?? {};
+    return adapter.create({ ...c, sdk, mcp });
   };
   const setup = Promise.all(
     [
@@ -176,7 +182,14 @@ export function delivery(options, overrides = {}) {
       await target(ctx);
     }
     const { evidence } = await import("./evidence.js");
-    return evidence(name, c, ctx, () => call(c.vcs, "snapshot", {}, ctx), pull);
+    return evidence(
+      name,
+      c,
+      ctx,
+      () => call(c.vcs, "snapshot", {}, ctx),
+      pull,
+      overrides.checkRunner,
+    );
   }
   const guard = c.protectPR
     ? async (event, ctx) => {

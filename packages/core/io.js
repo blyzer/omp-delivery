@@ -27,7 +27,7 @@ export function api(base, tokenEnv, ctx, scheme = "Bearer") {
     root.protocol === "https:" && !root.username && !root.password,
     "HTTPS required",
   );
-  return async (path) => {
+  return async (path, payload) => {
     const url = new URL(path, root);
     check(url.origin === root.origin, "Unexpected API host");
     const headers = { Accept: "application/json" };
@@ -41,7 +41,13 @@ export function api(base, tokenEnv, ctx, scheme = "Bearer") {
           : token);
     const timeout = AbortSignal.timeout(15000);
     const res = await (ctx.fetch ?? fetch)(url, {
-      headers,
+      ...(payload === undefined
+        ? {}
+        : { method: "POST", body: JSON.stringify(payload) }),
+      headers:
+        payload === undefined
+          ? headers
+          : { ...headers, "Content-Type": "application/json" },
       redirect: "error",
       signal: ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout,
     });

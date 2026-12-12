@@ -1,5 +1,5 @@
-import { run, nativeRepo, remotes } from "omp-delivery-core";
-import { check, remote } from "omp-delivery-contracts";
+import { run, nativeRepo, remotes, checkedOrigin } from "omp-delivery-core";
+import { check } from "omp-delivery-contracts";
 import { select } from "./provider.js";
 export { fromMcp } from "./provider.js";
 import { isAbsolute } from "node:path";
@@ -87,14 +87,7 @@ export function create(options = {}) {
     },
     async origin(_, ctx) {
       if (options.sdk?.origin || options.mcp?.origin) {
-        const { fetch, push } = await read("origin", ctx);
-        check(
-          typeof fetch === "string" &&
-            typeof push === "string" &&
-            remote(fetch) === remote(push),
-          "Different fetch and push destinations",
-        );
-        return remote(fetch);
+        return checkedOrigin(await read("origin", ctx));
       }
       return read("origin", ctx, async () => {
         const dir = await jj(ctx, "git", "root");
@@ -116,7 +109,11 @@ export async function workspace(ctx, parent, options = {}) {
     );
   const add = writer?.add.bind(writer);
   const forget = writer?.forget.bind(writer);
-  check(writer || options.jjCli !== false, "Missing JJ workspace provider");
+  check(
+    writer ||
+      (options.jjCli !== false && (options.cliFallback ?? true) === true),
+    "Missing JJ workspace provider",
+  );
   ctx.signal?.throwIfAborted();
   const { mkdtemp, realpath } = await import("node:fs/promises");
   const { join, isAbsolute, relative, sep } = await import("node:path");

@@ -46,7 +46,7 @@ test("GitHub refuses skipped-only and mismatched CI", async () => {
       });
     },
   };
-  const adapter = github({ repo });
+  const adapter = github({ repo, tokenEnv: null, host: "enterprise.example" });
   assert.equal((await adapter.pull({ pr: 2 }, ctx)).ci, "missing");
   state.state = "SUCCESS";
   assert.equal((await adapter.pull({ pr: 2 }, ctx)).ci, "passed");

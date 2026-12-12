@@ -1,1 +1,1 @@
-export { create, remotes } from "omp-delivery-core/git";
+export { create, remotes, fromMcp } from "omp-delivery-core/git";
