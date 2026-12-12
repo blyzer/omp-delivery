@@ -1,0 +1,228 @@
+import { homedir } from "node:os";
+import { resolve, join } from "node:path";
+import { realpathSync, readFileSync } from "node:fs";
+import {
+  check,
+  endpoint,
+  empty,
+  prSchema,
+  positive,
+} from "omp-delivery-contracts";
+import { Runtime } from "./runtime.js";
+export { Runtime };
+export { nativeRepo, run, api } from "./io.js";
+
+const hosts = {
+  github: "github.com",
+  gitlab: "gitlab.com",
+  bitbucket: "bitbucket.org",
+  forgejo: "codeberg.org",
+  azure: "dev.azure.com",
+};
+const vcsActions = ["snapshot", "status", "diff", "origin"];
+const special = {
+  git: [],
+  jj: ["bookmarks", "workspaces", "operations", "stack"],
+  github: ["rules", "releases"],
+  gitlab: ["approvals", "pipelines"],
+  bitbucket: ["pipelines", "restrictions"],
+  azure: ["reviewers"],
+  forgejo: ["reviews", "releases"],
+};
+const prActions = new Set([
+  "pull",
+  "readiness",
+  "approvals",
+  "reviewers",
+  "reviews",
+]);
+const evidenceActions = ["claim", "verify", "freshness", "readiness"];
+export function settings() {
+  const file =
+    process.env.OMP_DELIVERY_CONFIG ?? join(homedir(), ".omp", "delivery.json");
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    if (e.code === "ENOENT" && !process.env.OMP_DELIVERY_CONFIG)
+      return { actions: [] };
+    throw e;
+  }
+}
+export function delivery(options, overrides = {}) {
+  const c = {
+    vcs: "git",
+    actions: [],
+    stateDir: join(homedir(), ".omp", "delivery-evidence"),
+    ...structuredClone(options),
+  };
+  check(["git", "jj"].includes(c.vcs), "Choose git or jj");
+  const runtime = new Runtime();
+  check(Array.isArray(c.actions), "actions must be a list");
+  const actions = new Set(c.actions);
+  if (c.protectPR)
+    check(c.forge === "github", "PR interception currently requires GitHub");
+  const needsForge =
+    [...actions].some(
+      (a) =>
+        !vcsActions.includes(a) &&
+        !special[c.vcs].includes(a) &&
+        !["target", ...evidenceActions].includes(a),
+    ) || actions.has("readiness");
+  const needsTarget = needsForge || actions.has("target") || c.protectPR;
+  if (needsTarget) {
+    check(Object.hasOwn(hosts, c.forge), "Select a forge");
+    c.host ??= hosts[c.forge];
+    endpoint(c.host, c.repo);
+  }
+  const allowed = [
+    ...vcsActions,
+    ...special[c.vcs],
+    ...evidenceActions,
+    "target",
+    ...(needsForge ? ["pull", ...special[c.forge]] : []),
+  ];
+  for (const a of actions)
+    check(allowed.includes(a), "Unknown capability " + a);
+  const needsEvidence = evidenceActions.some((a) => actions.has(a));
+  if (needsEvidence || needsTarget)
+    check(
+      typeof c.root === "string" && resolve(c.root) === c.root,
+      "Pin an absolute checkout root",
+    );
+  const vcsMethods = [...vcsActions, ...special[c.vcs]].filter(
+    (a) =>
+      actions.has(a) ||
+      (a === "snapshot" && needsEvidence) ||
+      (a === "origin" && needsTarget),
+  );
+  const forgeMethods = needsForge
+    ? ["pull", ...special[c.forge]].filter(
+        (a) => actions.has(a) || (a === "pull" && actions.has("readiness")),
+      )
+    : [];
+  const load = (id) => async () =>
+    overrides[id]
+      ? overrides[id](c)
+      : (await import("omp-delivery-" + id)).create(c);
+  const setup = Promise.all(
+    [
+      [c.vcs, vcsMethods],
+      [c.forge, forgeMethods],
+    ]
+      .filter(([, methods]) => methods.length)
+      .map(([id, methods]) => runtime.install(id, load(id), methods)),
+  );
+  const call = async (provider, action, args, ctx) => {
+    await setup;
+    return (await runtime.run([{ provider, action, args }], ctx))[0];
+  };
+  async function target(ctx) {
+    const expected = endpoint(
+      c.host,
+      c.forge === "azure" ? c.repo.replace(/\/([^/]+)$/, "/_git/$1") : c.repo,
+    );
+    const actual = await call(c.vcs, "origin", {}, ctx);
+    check(
+      actual === expected,
+      "Origin must match the pinned destination " + expected,
+    );
+    return { repository: expected };
+  }
+  function scope(ctx) {
+    if (!c.root) return;
+    const dir = realpathSync(ctx.cwd);
+    const root = realpathSync(c.root);
+    check(dir === root, "Run Delivery at the pinned checkout root");
+  }
+  const descriptors = [...actions].map((name) => ({
+    name,
+    namespace: "delivery",
+    description: "Delivery " + name + " for the configured checkout",
+    risk:
+      forgeMethods.includes(name) || name === "readiness"
+        ? "network"
+        : name === "verify"
+          ? "execute"
+          : name === "claim" ||
+              (c.vcs === "jj" &&
+                ["snapshot", "status", "diff", "freshness"].includes(name))
+            ? "write"
+            : "read",
+    inputSchema: prActions.has(name) ? prSchema : empty,
+  }));
+  async function invoke(name, args = {}, ctx) {
+    check(actions.has(name), "Disabled action " + name);
+    scope(ctx);
+    ctx.signal?.throwIfAborted();
+    if (prActions.has(name)) positive(args.pr);
+    if (name === "target") return target(ctx);
+    if (vcsMethods.includes(name)) return call(c.vcs, name, args, ctx);
+    if (forgeMethods.includes(name) || name === "readiness") await target(ctx);
+    if (forgeMethods.includes(name)) return call(c.forge, name, args, ctx);
+    let pull;
+    if (name === "readiness") {
+      try {
+        pull = await call(c.forge, "pull", args, ctx);
+        check(pull?.revision, "Missing revision");
+      } catch {
+        ctx.signal?.throwIfAborted();
+        return { ready: false, blockers: ["ci-unavailable"] };
+      }
+      await target(ctx);
+    }
+    const { evidence } = await import("./evidence.js");
+    return evidence(name, c, ctx, () => call(c.vcs, "snapshot", {}, ctx), pull);
+  }
+  const guard = c.protectPR
+    ? async (event, ctx) => {
+        const input = event.input ?? {};
+        if (
+          event.toolName === "bash" &&
+          /(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:\S*\/)?gh(?:\.exe)?\s+(?:(?:-R|--repo)\s+\S+\s+|--repo=\S+\s+)?pr\s+create\b/i.test(
+            input.command ?? "",
+          )
+        ) {
+          return {
+            block: true,
+            reason: "Use the github tool with an explicit pinned repository",
+          };
+        }
+        if (event.toolName !== "github" || input.op !== "pr_create") return;
+        try {
+          scope(ctx);
+          check(
+            c.forge === "github" &&
+              (input.repo === c.host + "/" + c.repo ||
+                (c.host === "github.com" &&
+                  input.repo === c.repo &&
+                  !process.env.GH_HOST)),
+            "Use the pinned GitHub repository " + c.host + "/" + c.repo,
+          );
+          await target(ctx);
+        } catch (e) {
+          return { block: true, reason: e.message };
+        }
+      }
+    : null;
+  return { descriptors, invoke, guard, close: () => runtime.close() };
+}
+
+// Programmatic pipeline adapter. The host selects a whole configuration
+// before the first step and pins it until the last step settles.
+export async function installPipeline(runtime, id, config, overrides = {}) {
+  const actions = [...new Set(config.actions)];
+  await runtime.install(
+    id,
+    () => {
+      const app = delivery(config, overrides);
+      const methods = Object.fromEntries(
+        actions.map((name) => [
+          name,
+          (args, ctx) => app.invoke(name, args, ctx),
+        ]),
+      );
+      return { ...methods, close: app.close };
+    },
+    actions,
+  );
+}

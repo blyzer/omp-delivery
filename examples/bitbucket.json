@@ -1,0 +1,7 @@
+{
+  "root": "/absolute/path/to/repo",
+  "forge": "bitbucket",
+  "repo": "team/project",
+  "tokenEnv": "BITBUCKET_TOKEN",
+  "actions": ["target", "pull", "pipelines", "restrictions"]
+}

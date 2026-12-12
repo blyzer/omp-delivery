@@ -1,0 +1,20 @@
+{
+  "root": "/absolute/path/to/omp-fabric",
+  "vcs": "git",
+  "forge": "github",
+  "repo": "blyzer/omp-fabric",
+  "protectPR": true,
+  "checks": [["bun", "run", "check"]],
+  "actions": [
+    "target",
+    "snapshot",
+    "status",
+    "claim",
+    "verify",
+    "freshness",
+    "pull",
+    "readiness"
+  ],
+  "maxAgeMs": 3600000,
+  "treeSafe": false
+}

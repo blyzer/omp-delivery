@@ -1,0 +1,8 @@
+{
+  "root": "/absolute/path/to/repo",
+  "forge": "forgejo",
+  "host": "codeberg.org",
+  "repo": "team/project",
+  "tokenEnv": "FORGEJO_TOKEN",
+  "actions": ["target", "pull", "reviews", "releases"]
+}

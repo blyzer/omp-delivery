@@ -1,0 +1,78 @@
+# OMP Delivery
+
+An opt-in set of delivery checks for Oh My Pi. Run with standalone OMP, through Fabric's v1 provider protocol, or from a JavaScript pipeline. The package defaults to no actions and no guard. No Workit install or Fabric patches are required.
+
+## Quick start
+
+Use a recent Bun for OMP and Node 22+ for the portable npm workspace. From the extracted repository run
+
+```sh
+npm ci --offline --ignore-scripts
+npm run check
+```
+
+Keep the workspace and its linked packages together. Select **one** entry point, either `packages/omp/index.js` for OMP tools or `packages/fabric/index.js` for a Fabric provider. Configure the absolute entry path in OMP's extensions list or start a session with the command below. Use a trusted private config outside the repository being analyzed. Edit the example's root and repository before enabling writes or verification.
+
+```sh
+export OMP_DELIVERY_CONFIG="$HOME/.omp/delivery.json"
+# From the target checkout, substitute the actual absolute path
+omp -e /absolute/path/to/omp-delivery/packages/omp/index.js
+```
+
+The default config path is `~/.omp/delivery.json`. Changes to tool schemas or hook registration require reloading the extension. [Examples](examples/) include a guard-only setup, JJ inspection and each hosting platform. Use the Fabric entry alongside the normal Fabric extension. In full code mode an external provider is callable through the tools registry.
+
+```ts
+const origin = await tools.call({ ref: "delivery.target", args: {} })
+const pull = await tools.call({ ref: "delivery.pull", args: { pr: 16 } })
+return { origin, pull }
+```
+
+With the standalone entry these tools are named `delivery_target` and `delivery_pull`. When Fabric captures standalone tools, discover their captured refs with `tools.search`. Do not load both bridges in the same session.
+
+## Packages and actions
+
+Enable only the desired names in `actions`. Providers load on demand. A disabled public action may still be used internally by an enabled action that requires it. For example readiness always checks the destination and reads CI.
+
+| Package suffix | Actions or purpose | Implementation |
+|---|---|---|
+| contracts | Schemas, project names, remote normalization, CI | No host dependency |
+| core | target, claim, verify, freshness, readiness | Trusted policy and session checks |
+| git | snapshot, status, diff, origin | OMP native reads if available, Git CLI for explicit status and tree binding |
+| jj | snapshot, status, diff, origin, operations, bookmarks, workspaces, stack | Native pure-JJ status when available, JJ CLI for change IDs and workspace operations |
+| github | pull, rules, releases | Authenticated gh CLI, exact PR commit and status rollup |
+| gitlab | pull, pipelines, approvals | GitLab REST v4, exact MR head pipeline |
+| bitbucket | pull, pipelines, restrictions | Bitbucket Cloud REST 2.0 |
+| forgejo | pull, releases, reviews | Forgejo API v1, including Codeberg |
+| azure | pull, reviewers | Azure DevOps Services, HTTPS origin with org/project/_git/repo |
+| omp | Tool registration and optional PR guard | OMP TypeBox tool schemas |
+| fabric | Versioned provider discovery and optional PR guard | Unmodified Fabric registry |
+
+Vendor list actions return the first page. All PR/MR actions use a positive integer `pr`. Supply a token **environment variable name** via `tokenEnv` for REST adapters. GitHub uses the signed-in gh host. Validate self-managed hostnames before granting credentials. Network requests reject redirects. Failed requests throw, or produce a blocked readiness result. This is a read-side integration. Existing OMP or external tools own publishing, PR creation and merge operations.
+
+## Verification and readiness
+
+1. Pin the exact checkout root, forge and repository. Select trusted executable argument arrays in `checks`. Every session participating in a check must use the same configuration and state directory.
+2. Run `claim` from the session responsible for a clean revision. A second session cannot replace the claim for that revision while it is active.
+3. Run `verify` from a different OMP session. The tool obtains the session identity from the host. It invalidates a previous pass before executing the commands. The checkout must still be clean and unchanged at the end. Commands run in the checkout with your permissions. Never accept check definitions from an untrusted project.
+4. Use `freshness` locally or `readiness` with a PR number. Readiness requires matching origin, passing CI on the exact open PR revision, and independent evidence. Draft status, approvals, protected branch rules, and mergeability are separate. This is advisory.
+5. Optional Git reuse requires `treeSafe: true` during verification and a positive `reuseMaxAgeMs` at assessment. Reuse requires matching trees and passing live CI. Keep it off for checks affected by history, ignored files, host state, or external inputs. JJ always uses the exact revision. A stable change ID cannot authorize reuse.
+
+Evidence lives under `~/.omp/delivery-evidence` by default. The latest record per checkout, provider and check configuration contains host session IDs, commit binding and normalized stdout hashes. No command output is retained. A lock directory prevents concurrent writers. If a process dies, inspect the corresponding .lock directory and confirm no writer remains before recovery. Evidence is local and mutable by the account. A claim records a session declaration, not an exhaustive history of code authorship. One person may control both sessions. These checks do not turn a Fabric state certificate into delivery evidence automatically. Avoid running the same check through both systems.
+
+## Target protection
+
+`protectPR: true` installs a GitHub creation hook. It requires an explicit pinned destination and agreement between origin fetch and push URLs. A mismatch or unavailable origin blocks the covered tool. Ordinary Bash invocations of gh pr create are directed to the checked tool. The hook applies to the host session, so scope it to a specific project. It cannot intercept every script, API call, later hook rewrite, push or external CLI. GitLab and other forges have read-side target validation only. This is not a general permission system.
+
+## Pipelines and replacement
+
+See [the executable example](examples/pipeline.js). `Runtime.install` accepts an action contract and an async loader. `installPipeline` installs one configured Delivery instance. A plan resolves all required actions before execution. A failed gate ends the plan. An error propagates without retries. Running consumers retain the old instance while a replacement activates. A failed loader keeps the prior binding. Lazy vendor clients and network access can still fail when invoked. Programmatic replacement applies to the runtime API, not arbitrary OMP hooks. Trust custom loaders as executable code.
+
+Use the JJ package's programmatic `workspace(ctx, parent)` to create a named workspace from @ under an existing external directory. Its release closure forgets the workspace and retains files for inspection. JJ reads can snapshot working files. Pure JJ status, commit identity, operation log and workspace handling require a recent JJ CLI. In colocated repositories explicitly choose `vcs: "jj"` or `vcs: "git"`. A new empty JJ working copy may have a different revision from its published parent and will then block readiness. No implicit conversion or cross-backend fallback is attempted.
+
+## Validation
+
+- `npm run check` checks syntax and runs Node tests. JJ tests require jj on PATH and otherwise skip.
+- `bun scripts/host-test.js /path/to/omp-fabric` loads both entries through OMP's actual extension loader with fixture sessions and invokes a tool and a Fabric registry action. The checkout needs installed dependencies.
+- `node scripts/live.js /checkout owner/repo 16` reads the local checkout and actual PR status.
+- `node scripts/bench.js /checkout` measures warmed status and snapshot operations separately.
+- [Implementation decisions](docs/decisions.md) and [validation record](docs/validation.md).

@@ -1,0 +1,12 @@
+{
+  "vcs": "jj",
+  "actions": [
+    "snapshot",
+    "status",
+    "diff",
+    "workspaces",
+    "bookmarks",
+    "operations",
+    "stack"
+  ]
+}

@@ -1,0 +1,33 @@
+import { api } from "omp-delivery-core";
+import { project, positive } from "omp-delivery-contracts";
+export function create(c) {
+  const get = (ctx, p) =>
+    api(
+      "https://" + (c.host ?? "gitlab.com"),
+      c.tokenEnv,
+      ctx,
+    )("/api/v4/projects/" + encodeURIComponent(project(c.repo)) + p);
+  return {
+    async pull({ pr }, ctx) {
+      const mr = await get(ctx, "/merge_requests/" + positive(pr));
+      const pipe = mr.head_pipeline;
+      return {
+        open: mr.state === "opened",
+        revision: mr.sha,
+        url: mr.web_url,
+        draft: mr.draft,
+        ci:
+          pipe?.sha !== mr.sha
+            ? "missing"
+            : pipe.status === "success"
+              ? "passed"
+              : ["failed", "canceled"].includes(pipe.status)
+                ? "failed"
+                : "pending",
+      };
+    },
+    approvals: ({ pr }, ctx) =>
+      get(ctx, "/merge_requests/" + positive(pr) + "/approvals"),
+    pipelines: (_, ctx) => get(ctx, "/pipelines?per_page=20"),
+  };
+}

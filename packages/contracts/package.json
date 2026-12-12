@@ -1,0 +1,11 @@
+{
+  "name": "omp-delivery-contracts",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./index.js",
+  "main": "./index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {}
+}

@@ -1,0 +1,8 @@
+{
+  "root": "/absolute/path/to/repo",
+  "forge": "gitlab",
+  "host": "gitlab.com",
+  "repo": "team/project",
+  "tokenEnv": "GITLAB_TOKEN",
+  "actions": ["target", "pull", "pipelines", "approvals"]
+}

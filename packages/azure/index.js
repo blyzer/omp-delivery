@@ -1,0 +1,44 @@
+import { api } from "omp-delivery-core";
+import { check, ci, project, positive } from "omp-delivery-contracts";
+export function create(c) {
+  const [org, team, repo, ...extra] = project(c.repo).split("/");
+  check(
+    repo && !extra.length && (!c.host || c.host === "dev.azure.com"),
+    "Expected dev.azure.com org/project/repo",
+  );
+  const get = (ctx, p) =>
+    api(
+      "https://dev.azure.com",
+      c.tokenEnv,
+      ctx,
+      "Basic",
+    )(
+      "/" +
+        org +
+        "/" +
+        team +
+        "/_apis/git/repositories/" +
+        repo +
+        p +
+        "?api-version=7.1",
+    );
+  return {
+    async pull({ pr }, ctx) {
+      const p = await get(ctx, "/pullrequests/" + positive(pr));
+      const revision = p.lastMergeSourceCommit.commitId;
+      const checks = await get(
+        ctx,
+        "/commits/" + encodeURIComponent(revision) + "/statuses",
+      );
+      return {
+        open: p.status === "active",
+        revision,
+        url: p.url,
+        draft: p.isDraft,
+        ci: ci(checks.value.map((x) => x.state)),
+      };
+    },
+    reviewers: ({ pr }, ctx) =>
+      get(ctx, "/pullrequests/" + positive(pr) + "/reviewers"),
+  };
+}

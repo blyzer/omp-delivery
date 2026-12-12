@@ -1,0 +1,298 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import { Runtime, delivery } from "omp-delivery-core";
+import { remote } from "omp-delivery-contracts";
+import { provider } from "omp-delivery-fabric";
+
+function repo(t) {
+  const cwd = mkdtempSync(join(tmpdir(), "delivery-"));
+  const stateDir = mkdtempSync(join(tmpdir(), "certs-"));
+  t.after(() =>
+    [cwd, stateDir].forEach((p) => rmSync(p, { recursive: true, force: true })),
+  );
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd, encoding: "utf8" },
+    ).trim();
+  git("init", "-q");
+  git("remote", "add", "origin", "git@github.com:fork/r.git");
+  git("remote", "add", "upstream", "https://github.com/parent/r");
+  git("config", "remote.upstream.gh-resolved", "base");
+  git("commit", "--allow-empty", "-qm", "first");
+  const config = {
+    root: cwd,
+    stateDir,
+    forge: "github",
+    repo: "fork/r",
+    checks: [
+      [
+        process.execPath,
+        "-e",
+        'process.exit(require("fs").existsSync(".git/fail")?1:0)',
+      ],
+    ],
+    actions: [
+      "claim",
+      "verify",
+      "readiness",
+      "freshness",
+      "target",
+      "snapshot",
+    ],
+  };
+  return { cwd, config, git };
+}
+
+test("protect only the pinned fork, including when gh prefers upstream", async (t) => {
+  const { cwd, config, git } = repo(t);
+  const app = delivery({ ...config, actions: [], protectPR: true });
+  assert.equal(app.descriptors.length, 0);
+  const guard = (repo) =>
+    app.guard(
+      { toolName: "github", input: { op: "pr_create", repo } },
+      { cwd },
+    );
+  for (const name of [undefined, "parent/r", "other/r"])
+    assert.ok((await guard(name)).block);
+  assert.equal(await guard("github.com/fork/r"), undefined);
+  assert.ok(
+    (
+      await app.guard(
+        { toolName: "bash", input: { command: "gh pr create --fill" } },
+        { cwd },
+      )
+    ).block,
+  );
+  git("remote", "set-url", "--push", "origin", "git@github.com:parent/r.git");
+  assert.ok((await guard("fork/r")).block);
+  git("remote", "remove", "origin");
+  assert.ok((await guard("fork/r")).block);
+  assert.equal(delivery({ actions: [] }).guard, null);
+});
+test("identity and time-bounded reuse require a live matching pull", async (t) => {
+  const { cwd, config, git } = repo(t);
+  let ci = "passed",
+    head = git("rev-parse", "HEAD");
+  const app = delivery(
+    { ...config, treeSafe: true, reuseMaxAgeMs: 60000 },
+    { github: () => ({ pull: () => ({ open: true, ci, revision: head }) }) },
+  );
+  const invoke = (a, sessionId = "author") =>
+    app.invoke(a, { pr: 1 }, { cwd, sessionId });
+  assert.equal((await invoke("readiness")).ready, false);
+  await invoke("claim");
+  await assert.rejects(invoke("claim", "other"));
+  await assert.rejects(invoke("verify"));
+  await invoke("verify", "reviewer");
+  assert.equal((await invoke("readiness")).ready, true);
+  git("commit", "--allow-empty", "-qm", "second");
+  assert.equal((await invoke("readiness")).ready, false);
+  head = git("rev-parse", "HEAD");
+  assert.equal((await invoke("freshness")).ready, false);
+  assert.equal((await invoke("readiness")).reused, true);
+  ci = "pending";
+  assert.equal((await invoke("readiness")).ready, false);
+  ci = "passed";
+  writeFileSync(join(cwd, "file"), "edit");
+  await assert.rejects(invoke("readiness"), /Dirty/);
+  git("add", "file");
+  git("commit", "-qm", "different");
+  head = git("rev-parse", "HEAD");
+  assert.equal((await invoke("readiness")).ready, false);
+  await invoke("claim");
+  await invoke("verify", "reviewer");
+  writeFileSync(join(cwd, ".git/fail"), "");
+  await assert.rejects(invoke("verify", "reviewer"));
+  unlinkSync(join(cwd, ".git/fail"));
+  assert.equal((await invoke("readiness")).ready, false);
+});
+test("dirty verification cannot issue a certificate", async (t) => {
+  const { cwd, config } = repo(t);
+  const app = delivery({
+    ...config,
+    checks: [[process.execPath, "-e", 'require("fs").writeFileSync("x","x")']],
+  });
+  await app.invoke("claim", {}, { cwd, sessionId: "a" });
+  await assert.rejects(
+    app.invoke("verify", {}, { cwd, sessionId: "b" }),
+    /changed/,
+  );
+});
+test("independent provider tools cannot spoof the verifier via arguments", async (t) => {
+  const { config, cwd } = repo(t);
+  const p = provider(config);
+  const ctx = {
+    cwd,
+    extensionContext: { sessionManager: { getSessionId: () => "host" } },
+  };
+  await p.invoke("claim", {}, ctx);
+  await assert.rejects(p.invoke("verify", { sessionId: "fake" }, ctx));
+  await p.close();
+});
+test("replacement leaves an in-flight pipeline with its original implementation", async () => {
+  const runtime = new Runtime();
+  let finish, start;
+  const running = new Promise((r) => (start = r));
+  const wait = new Promise((r) => (finish = r));
+  const events = [];
+  await runtime.install(
+    "x",
+    () => ({
+      async read() {
+        start();
+        await wait;
+        return 1;
+      },
+      close() {
+        events.push("closed");
+      },
+    }),
+    ["read"],
+  );
+  const step = { provider: "x", action: "read" };
+  const old = runtime.run([step, step]);
+  await running;
+  await assert.rejects(runtime.install("x", () => ({}), ["read"]));
+  await runtime.install("x", () => ({ read: () => 2 }), ["read"]);
+  assert.deepEqual(events, []);
+  assert.deepEqual(await runtime.run([step]), [2]);
+  finish();
+  assert.deepEqual(await old, [1, 1]);
+  assert.deepEqual(events, ["closed"]);
+  await runtime.disable("x");
+  await assert.rejects(runtime.run([step]));
+});
+test("disabled providers stay unloaded and failed gates stop subsequent actions", async () => {
+  const runtime = new Runtime();
+  await runtime.install(
+    "x",
+    () => ({
+      gate: () => ({ passed: false }),
+      write() {
+        assert.fail();
+      },
+    }),
+    ["gate", "write"],
+  );
+  const steps = ["gate", "write"].map((action) => ({ action, provider: "x" }));
+  assert.equal((await runtime.run(steps)).length, 1);
+  await assert.rejects(runtime.run(steps, { signal: AbortSignal.abort() }));
+  const app = delivery({ actions: [] }, { git: () => assert.fail() });
+  await assert.rejects(app.invoke("snapshot", {}, {}));
+});
+test("normalizes SSH and rejects ambiguous remotes", () => {
+  assert.equal(remote("ssh://git@github.com:22/a/b.git"), "github.com/a/b");
+  for (const url of [
+    "file:///tmp/r",
+    "https://github.com/a/../r",
+    "git@github.com:a/b\ngit@github.com:b/c",
+  ])
+    assert.throws(() => remote(url));
+});
+let jj = true;
+try {
+  execFileSync("jj", ["--version"], { stdio: "ignore" });
+} catch {
+  jj = false;
+}
+test(
+  "pure Jujutsu separates changes from commit IDs",
+  { skip: !jj },
+  async (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), "delivery-jj-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const cmd = (...args) => execFileSync("jj", args, { cwd, stdio: "pipe" });
+    cmd("git", "init", "--no-colocate", ".");
+    cmd("git", "remote", "add", "origin", "https://github.com/fork/r.git");
+    const app = delivery({
+      vcs: "jj",
+      actions: [
+        "snapshot",
+        "origin",
+        "operations",
+        "workspaces",
+        "stack",
+        "bookmarks",
+        "status",
+        "diff",
+      ],
+    });
+    const invoke = (a) => app.invoke(a, {}, { cwd });
+    const first = await invoke("snapshot");
+    writeFileSync(join(cwd, "changed"), "text");
+    const next = await invoke("snapshot");
+    assert.equal(first.changeId, next.changeId);
+    assert.notEqual(first.revision, next.revision);
+    assert.equal(await invoke("origin"), "github.com/fork/r");
+    for (const a of [
+      "operations",
+      "workspaces",
+      "stack",
+      "bookmarks",
+      "status",
+      "diff",
+    ])
+      await invoke(a);
+  },
+);
+
+test(
+  "JJ workspace lease keeps the checkout after release",
+  { skip: !jj },
+  async (t) => {
+    const parent = mkdtempSync(join(tmpdir(), "jj-leases-"));
+    t.after(() => rmSync(parent, { recursive: true, force: true }));
+    const cwd = join(parent, "source");
+    execFileSync("jj", ["git", "init", "--no-colocate", cwd], {
+      stdio: "pipe",
+    });
+    const { workspace } = await import("omp-delivery-jj");
+    await assert.rejects(workspace({ cwd }, cwd));
+    const lease = await workspace({ cwd }, parent);
+    const list = () =>
+      execFileSync("jj", ["workspace", "list"], { cwd, encoding: "utf8" });
+    assert.ok(list().includes(lease.name));
+    writeFileSync(join(lease.cwd, "keep"), "x");
+    await Promise.all([lease.release(), lease.release()]);
+    assert.ok(!list().includes(lease.name));
+    assert.equal(
+      (await import("node:fs")).readFileSync(join(lease.cwd, "keep"), "utf8"),
+      "x",
+    );
+  },
+);
+test("a partial delivery pipeline can be replaced without loading unrelated modules", async () => {
+  const { installPipeline } = await import("omp-delivery-core");
+  const r = new Runtime();
+  const steps = [
+    { provider: "local", action: "status" },
+    { provider: "local", action: "snapshot" },
+  ];
+  for (const name of ["first", "second"]) {
+    await installPipeline(
+      r,
+      "local",
+      { actions: ["status", "snapshot"] },
+      {
+        git: () => ({ status: () => name, snapshot: () => ({ name }) }),
+        github: () => assert.fail(),
+      },
+    );
+    assert.deepEqual(await r.run(steps), [name, { name }]);
+  }
+  await r.close();
+});

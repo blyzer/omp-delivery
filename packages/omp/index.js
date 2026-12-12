@@ -1,0 +1,35 @@
+import { delivery, settings } from "omp-delivery-core";
+export function register(omp, config) {
+  const app = delivery(config);
+  if (app.guard) omp.on("tool_call", app.guard);
+  for (const d of app.descriptors) {
+    const T = omp.typebox.Type;
+    const parameters = T.Object(
+      d.inputSchema.required ? { pr: T.Integer({ minimum: 1 }) } : {},
+      { additionalProperties: false },
+    );
+    omp.registerTool({
+      name: "delivery_" + d.name,
+      label: d.description,
+      description: d.description,
+      parameters,
+      approval:
+        d.risk === "read" ? "read" : d.risk === "write" ? "write" : "exec",
+      async execute(id, args, signal, update, ctx) {
+        const details = await app.invoke(d.name, args, {
+          cwd: ctx.cwd,
+          signal,
+          sessionId: ctx.sessionManager.getSessionId(),
+        });
+        return {
+          details,
+          content: [{ type: "text", text: JSON.stringify(details) }],
+        };
+      },
+    });
+  }
+  return app;
+}
+export default function extension(omp) {
+  register(omp, settings());
+}
