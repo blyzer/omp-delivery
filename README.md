@@ -11,10 +11,6 @@ npm ci --offline --ignore-scripts
 npm run check
 ```
 
-Under Bun, Delivery looks for OMP’s native VCS bindings in the OMP installation and extension dependencies. For a separate installation, set `OMP_DELIVERY_HOST_ROOT` to a trusted absolute directory containing OMP’s node_modules. Never point it at an untrusted checkout. Node uses the CLI. Missing bindings allow CLI fallback by default. Native operation errors propagate.
-
-Git loads on demand from core unless you supply an override. Existing `omp-delivery-git` imports still work through a compatibility export. No separate Git adapter install is required.
-
 Keep the workspace and its linked packages together. Select **one** entry point, either `packages/omp/index.js` for OMP tools or `packages/fabric/index.js` for a Fabric provider. Configure the absolute entry path in OMP's extensions list or start a session with the command below. Use a trusted private config outside the repository being analyzed. Edit the example's root and repository before enabling writes or verification.
 
 ```sh
@@ -34,6 +30,10 @@ return { origin, pull }
 With the standalone entry these tools are named `delivery_target` and `delivery_pull`. When Fabric captures standalone tools, discover their captured refs with `tools.search`. Do not load both bridges in the same session.
 
 ## Packages and actions
+
+Under Bun, Delivery looks for OMP’s native VCS bindings in the OMP installation and extension dependencies. For a separate installation, set `OMP_DELIVERY_HOST_ROOT` to a trusted absolute directory containing OMP’s node_modules. Never point it at an untrusted checkout. Node uses the CLI. Missing bindings allow CLI fallback by default. Native operation errors propagate.
+
+Git loads on demand from core unless you supply an override. Existing `omp-delivery-git` imports still work through a compatibility export. No separate Git adapter install is required.
 
 Enable only the desired names in `actions`. Providers load on demand. A disabled public action may still be used internally by an enabled action that requires it. For example readiness always checks the destination and reads CI.
 
