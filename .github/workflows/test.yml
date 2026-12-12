@@ -8,13 +8,55 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+      - name: Install verified Jujutsu 0.48.0
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            $file = 'jj-v0.48.0-x86_64-pc-windows-msvc.zip'
+            $sha = 'aa752a2ec0f9c71495b7f8a2aaf26c0f5569597a2dcd42b9172089e2da4ca6c5'
+          } else {
+            $file = 'jj-v0.48.0-x86_64-unknown-linux-musl.tar.gz'
+            $sha = '8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e'
+          }
+          $archive = Join-Path $env:RUNNER_TEMP $file
+          $dir = Join-Path $env:RUNNER_TEMP 'jj-bin'
+          Invoke-WebRequest "https://github.com/jj-vcs/jj/releases/download/v0.48.0/$file" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $sha) { throw 'JJ checksum mismatch' }
+          if ($IsWindows) {
+            Expand-Archive $archive -DestinationPath $dir
+          } else {
+            New-Item -ItemType Directory -Path $dir
+            tar -xzf $archive -C $dir
+          }
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: jj --version
       - run: npm ci --offline --ignore-scripts
       - run: npm run check
+        env:
+          DELIVERY_REQUIRE_JJ: '1'
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: blyzer/omp-fabric
+          ref: 712ed99b482e3e2166958be522d9352c4ff0636d
+          path: fabric-host
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: npm ci --offline --ignore-scripts
+      - run: bun install --frozen-lockfile
+        working-directory: fabric-host
+      - run: bun scripts/host-test.js fabric-host

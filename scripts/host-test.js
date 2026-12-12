@@ -66,7 +66,7 @@ try {
     },
   );
   console.log("Fabric delivery.snapshot", result);
-  assert.ok(JSON.stringify(result).includes(res.details.revision));
+  assert.deepEqual(result, res.details);
   await registry.close();
 } finally {
   rmSync(cwd, { recursive: true, force: true });
