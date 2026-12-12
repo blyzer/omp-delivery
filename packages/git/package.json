@@ -8,7 +8,6 @@
     "node": ">=22"
   },
   "dependencies": {
-    "omp-delivery-core": "0.1.0",
-    "omp-delivery-contracts": "0.1.0"
+    "omp-delivery-core": "0.1.0"
   }
 }

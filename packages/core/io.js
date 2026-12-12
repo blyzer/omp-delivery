@@ -49,17 +49,3 @@ export function api(base, tokenEnv, ctx, scheme = "Bearer") {
     return res.json();
   };
 }
-export async function nativeRepo(cwd) {
-  let vcs;
-  try {
-    vcs = await import("@oh-my-pi/pi-natives/vcs");
-  } catch (e) {
-    if (
-      e.code === "ERR_MODULE_NOT_FOUND" &&
-      e.message.includes("@oh-my-pi/pi-natives")
-    )
-      return null;
-    throw e;
-  }
-  return vcs.repo(cwd);
-}

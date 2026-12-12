@@ -2,7 +2,10 @@
   "name": "omp-delivery-core",
   "version": "0.1.0",
   "type": "module",
-  "exports": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./git": "./git.js"
+  },
   "main": "./index.js",
   "engines": {
     "node": ">=22"

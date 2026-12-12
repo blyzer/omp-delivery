@@ -11,6 +11,10 @@ npm ci --offline --ignore-scripts
 npm run check
 ```
 
+Under Bun, Delivery looks for OMP’s native VCS bindings in the OMP installation and extension dependencies. For a separate installation, set `OMP_DELIVERY_HOST_ROOT` to a trusted absolute directory containing OMP’s node_modules. Never point it at an untrusted checkout. Node uses the CLI. Missing bindings allow CLI fallback by default. Native operation errors propagate.
+
+Git loads on demand from core unless you supply an override. Existing `omp-delivery-git` imports still work through a compatibility export. No separate Git adapter install is required.
+
 Keep the workspace and its linked packages together. Select **one** entry point, either `packages/omp/index.js` for OMP tools or `packages/fabric/index.js` for a Fabric provider. Configure the absolute entry path in OMP's extensions list or start a session with the command below. Use a trusted private config outside the repository being analyzed. Edit the example's root and repository before enabling writes or verification.
 
 ```sh
@@ -37,8 +41,8 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 |---|---|---|
 | contracts | Schemas, project names, remote normalization, CI | No host dependency |
 | core | target, claim, verify, freshness, readiness | Trusted policy and session checks |
-| git | snapshot, status, diff, origin | OMP native reads if available, Git CLI for explicit status and tree binding |
-| jj | snapshot, status, diff, origin, operations, bookmarks, workspaces, stack | Native pure-JJ status when available, JJ CLI for change IDs and workspace operations |
+| git | snapshot, status, diff, origin | OMP root, HEAD, tree, status and diff when available. Git CLI checks cleanliness and origin |
+| jj | snapshot, status, diff, origin, operations, bookmarks, workspaces, stack | OMP JJ root, status and diff when available, JJ CLI for change IDs and workspace operations |
 | github | pull, rules, releases | Authenticated gh CLI, exact PR commit and status rollup |
 | gitlab | pull, pipelines, approvals | GitLab REST v4, exact MR head pipeline |
 | bitbucket | pull, pipelines, restrictions | Bitbucket Cloud REST 2.0 |

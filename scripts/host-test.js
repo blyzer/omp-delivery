@@ -3,7 +3,11 @@ import { resolve, join } from "node:path";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 const dir = resolve(process.argv[2]);
+process.env.OMP_DELIVERY_HOST_ROOT = dir;
+const { nativeRepo } = await import("omp-delivery-core");
+assert.equal((await nativeRepo(dir, "git")).kind(), "git");
 const cwd = mkdtempSync(join(tmpdir(), "host-test-"));
 try {
   const file = join(cwd, "config.json");
@@ -43,6 +47,13 @@ try {
   };
   const res = await tool.execute("test", {}, undefined, () => {}, ctx);
   assert.equal(res.details.vcs, "git");
+  const ref = (name) =>
+    execFileSync("git", ["rev-parse", name], {
+      cwd: dir,
+      encoding: "utf8",
+    }).trim();
+  assert.equal(res.details.revision, ref("HEAD"));
+  assert.equal(res.details.tree, ref("HEAD^{tree}"));
   await loadExtensionFromFactory(await load("fabric"), dir, events, {
     pendingProviderRegistrations: [],
   });

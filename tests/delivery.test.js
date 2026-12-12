@@ -12,7 +12,9 @@ function repo(t) {
   const cwd = mkdtempSync(join(tmpdir(), "delivery-"));
   const stateDir = mkdtempSync(join(tmpdir(), "certs-"));
   t.after(() =>
-    [cwd, stateDir].forEach((p) => rmSync(p, { recursive: true, force: true, maxRetries: 5 })),
+    [cwd, stateDir].forEach((p) =>
+      rmSync(p, { recursive: true, force: true, maxRetries: 5 }),
+    ),
   );
   const git = (...args) =>
     execFileSync(
@@ -296,3 +298,32 @@ test("a partial delivery pipeline can be replaced without loading unrelated modu
   }
   await r.close();
 });
+
+test("legacy Git imports share the core adapter and ignore replacement trees", async (t) => {
+  const legacy = await import("omp-delivery-git");
+  const builtIn = await import("omp-delivery-core/git");
+  assert.equal(legacy.create, builtIn.create);
+  const { cwd, git } = repo(t);
+  const original = git("rev-parse", "HEAD^{tree}");
+  writeFileSync(join(cwd, "different"), "replacement");
+  git("add", "different");
+  const alternate = git("commit-tree", git("write-tree"), "-m", "alternate");
+  git("replace", "HEAD", alternate);
+  assert.equal((await legacy.create().snapshot({}, { cwd })).tree, original);
+});
+
+test(
+  "explicit JJ selection reads colocated changes",
+  { skip: !jj },
+  async (t) => {
+    const { cwd } = repo(t);
+    execFileSync("jj", ["git", "init", "--colocate", "."], {
+      cwd,
+      stdio: "pipe",
+    });
+    writeFileSync(join(cwd, "added"), "colocated-content\n");
+    const app = delivery({ vcs: "jj", actions: ["snapshot", "diff"] });
+    assert.equal((await app.invoke("snapshot", {}, { cwd })).vcs, "jj");
+    assert.match(await app.invoke("diff", {}, { cwd }), /colocated-content/);
+  },
+);

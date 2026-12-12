@@ -1,11 +1,12 @@
-import { run, nativeRepo } from "omp-delivery-core";
-import { check, remote } from "omp-delivery-contracts";
+import { run, nativeRepo, remotes } from "omp-delivery-core";
+import { check } from "omp-delivery-contracts";
 const jj = (ctx, ...args) =>
   run("jj", ["--no-pager", "--color", "never", ...args], ctx);
 export function create() {
   return {
     async snapshot(_, ctx) {
-      const root = await jj(ctx, "root");
+      const workspace = await nativeRepo(ctx.cwd, "jj");
+      const root = workspace?.root() ?? (await jj(ctx, "root"));
       const row = await jj(
         ctx,
         "log",
@@ -32,13 +33,16 @@ export function create() {
       };
     },
     async status(_, ctx) {
-      const repo = await nativeRepo(ctx.cwd);
-      return repo?.kind() === "jj"
+      const repo = await nativeRepo(ctx.cwd, "jj");
+      return repo?.statusSummary
         ? repo.statusSummary(ctx.signal)
         : jj(ctx, "status");
     },
     async diff(_, ctx) {
-      return jj(ctx, "diff", "--git");
+      const workspace = await nativeRepo(ctx.cwd, "jj");
+      return workspace?.diffText
+        ? workspace.diffText([], true, ctx.signal)
+        : jj(ctx, "diff", "--git");
     },
     async bookmarks(_, ctx) {
       return jj(ctx, "bookmark", "list");
@@ -62,15 +66,7 @@ export function create() {
     },
     async origin(_, ctx) {
       const dir = await jj(ctx, "git", "root");
-      const lookup = (...flags) =>
-        run("git", ["--git-dir", dir, "remote", "get-url", ...flags, "--all", "origin"], ctx);
-      const fetch = await lookup();
-      const push = await lookup("--push");
-      check(
-        remote(fetch) === remote(push),
-        "Different fetch and push destinations",
-      );
-      return remote(fetch);
+      return remotes(ctx, dir);
     },
   };
 }
@@ -81,7 +77,8 @@ export async function workspace(ctx, parent) {
   const { mkdtemp, realpath } = await import("node:fs/promises");
   const { join, isAbsolute, relative, sep } = await import("node:path");
   const { randomUUID } = await import("node:crypto");
-  const root = await realpath(await jj(ctx, "root"));
+  const native = await nativeRepo(ctx.cwd, "jj");
+  const root = await realpath(native?.root() ?? (await jj(ctx, "root")));
   const base = await realpath(parent);
   const rel = relative(root, base);
   check(

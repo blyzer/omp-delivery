@@ -10,7 +10,8 @@ import {
 } from "omp-delivery-contracts";
 import { Runtime } from "./runtime.js";
 export { Runtime };
-export { nativeRepo, run, api } from "./io.js";
+export { nativeRepo, remotes } from "./vcs.js";
+export { run, api } from "./io.js";
 
 const hosts = {
   github: "github.com",
@@ -100,10 +101,14 @@ export function delivery(options, overrides = {}) {
         (a) => actions.has(a) || (a === "pull" && actions.has("readiness")),
       )
     : [];
-  const load = (id) => async () =>
-    overrides[id]
-      ? overrides[id](c)
-      : (await import("omp-delivery-" + id)).create(c);
+  const load = (id) => async () => {
+    if (overrides[id]) return overrides[id](c);
+    const adapter =
+      id === "git"
+        ? await import("./git.js")
+        : await import("omp-delivery-" + id);
+    return adapter.create(c);
+  };
   const setup = Promise.all(
     [
       [c.vcs, vcsMethods],
