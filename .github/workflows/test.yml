@@ -44,6 +44,13 @@ jobs:
         env:
           DELIVERY_REQUIRE_JJ: '1'
       - run: npm run test:packages
+      - name: Build and test the optional native providers
+        if: runner.os == 'Linux'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.100.1
+          node native/build.mjs
+          node native/test.mjs
   host:
     runs-on: ubuntu-latest
     steps:

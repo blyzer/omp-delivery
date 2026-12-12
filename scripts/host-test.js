@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 const dir = resolve(process.argv[2]);
+const native = process.argv.includes("--native");
 process.env.OMP_DELIVERY_HOST_ROOT = "invalid-relative-root";
 const { nativeRepo } = await import("omp-delivery-core");
 await assert.rejects(nativeRepo(dir, "git"), /absolute OMP install/);
@@ -19,7 +20,10 @@ const cwd = mkdtempSync(join(tmpdir(), "host-test-"));
 try {
   assert.equal(await nativeRepo(cwd, "jj"), null);
   const file = join(cwd, "config.json");
-  writeFileSync(file, JSON.stringify({ actions: ["snapshot"] }));
+  writeFileSync(
+    file,
+    JSON.stringify({ actions: ["snapshot"], cliFallback: !native }),
+  );
   process.env.OMP_DELIVERY_CONFIG = file;
   const { loadExtensionFromFactory, importExtensionModule } = await import(
     join(
@@ -40,7 +44,9 @@ try {
     },
   };
   const load = async (id) => {
-    const path = join(process.cwd(), "packages", id, "index.js");
+    const path = native
+      ? join(process.cwd(), "native", id + ".js")
+      : join(process.cwd(), "packages", id, "index.js");
     const prepared = await importExtensionModule(path);
     assert.ok(prepared.factory, prepared.error);
     return prepared.factory;

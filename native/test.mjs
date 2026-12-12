@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { delivery } from "omp-delivery-core";
+import { workspace } from "omp-delivery-jj";
+import { standaloneGit, jj } from "./index.js";
+
+const parent = mkdtempSync(join(tmpdir(), "delivery-native-"));
+const env = { ...process.env };
+const command = (cwd, cmd, ...args) =>
+  execFileSync(cmd, args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
+const url = "https://github.com/fork/project.git";
+const providers = { git: { sdk: standaloneGit }, jj: { sdk: jj } };
+const app = (vcs, root) =>
+  delivery(
+    {
+      root,
+      vcs,
+      forge: "github",
+      repo: "fork/project",
+      cliFallback: false,
+      actions: ["target", "snapshot"],
+    },
+    { providers },
+  );
+try {
+  process.env.PATH = join(parent, "no-commands");
+  const cwd = join(parent, "git");
+  command(parent, "git", "init", "-q", cwd);
+  const git = (...args) =>
+    command(
+      cwd,
+      "git",
+      "-c",
+      "user.name=Example",
+      "-c",
+      "user.email=test@example.org",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    );
+  git("remote", "add", "origin", url);
+  git("commit", "--allow-empty", "-qm", "base");
+  const sub = join(parent, "subrepo");
+  command(parent, "git", "init", "-q", sub);
+  command(
+    sub,
+    "git",
+    "-c",
+    "user.name=Example",
+    "-c",
+    "user.email=test@example.org",
+    "commit",
+    "--allow-empty",
+    "-qm",
+    "sub",
+  );
+  git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub");
+  git("commit", "-qm", "track submodule");
+  const gitApp = app("git", cwd);
+  const read = () => gitApp.invoke("snapshot", {}, { cwd });
+  const target = () => gitApp.invoke("target", {}, { cwd });
+  const base = await read();
+  assert.equal(base.clean, true);
+  assert.equal(base.tree, git("rev-parse", "HEAD^{tree}"));
+  assert.equal((await target()).repository, "github.com/fork/project");
+  git("config", "submodule.sub.ignore", "all");
+  writeFileSync(join(cwd, "sub", "untracked"), "new");
+  assert.equal((await read()).clean, false, "dirty submodule");
+  rmSync(join(cwd, "sub", "untracked"));
+  git("config", "status.showUntrackedFiles", "no");
+  writeFileSync(join(cwd, "added"), "new");
+  assert.equal((await read()).clean, false);
+  git("add", "added");
+  assert.equal((await read()).clean, false);
+  git(
+    "replace",
+    "HEAD",
+    git("commit-tree", git("write-tree"), "-m", "replacement"),
+  );
+  assert.equal((await read()).tree, base.tree);
+  git(
+    "config",
+    "url.https://github.com/upstream/.pushInsteadOf",
+    "https://github.com/fork/",
+  );
+  await assert.rejects(target, /Different fetch/);
+  git("remote", "set-url", "--add", "--push", "origin", url);
+  git("remote", "set-url", "--add", "--push", "origin", url);
+  await assert.rejects(target, /Ambiguous/);
+  await gitApp.close();
+  for (const mode of ["--no-colocate", "--colocate"]) {
+    const cwd = join(parent, mode.slice(2));
+    command(parent, "jj", "git", "init", mode, cwd);
+    command(cwd, "jj", "git", "remote", "add", "origin", url);
+    writeFileSync(join(cwd, "example"), "sample");
+    const ids = command(
+      cwd,
+      "jj",
+      "log",
+      "-r",
+      "@",
+      "--no-graph",
+      "-T",
+      'commit_id ++ "|" ++ change_id',
+    );
+    const jjApp = app("jj", cwd);
+    const snapshot = () => jjApp.invoke("snapshot", {}, { cwd });
+    const state = await snapshot();
+    assert.equal(state.revision + "|" + state.changeId, ids);
+    assert.equal(state.empty, false);
+    assert.equal(
+      (await jjApp.invoke("target", {}, { cwd })).repository,
+      "github.com/fork/project",
+    );
+    const lease = await workspace({ cwd }, parent, {
+      sdk: jj,
+      cliFallback: false,
+    });
+    assert.equal(readFileSync(join(lease.cwd, "example"), "utf8"), "sample");
+    assert.equal(
+      command(
+        lease.cwd,
+        "jj",
+        "log",
+        "-r",
+        "@-",
+        "--no-graph",
+        "-T",
+        "commit_id",
+      ),
+      state.revision,
+    );
+    assert.ok(command(cwd, "jj", "workspace", "list").includes(lease.name));
+    await Promise.all([lease.release(), lease.release()]);
+    assert.ok(!command(cwd, "jj", "workspace", "list").includes(lease.name));
+    assert.equal(readFileSync(join(lease.cwd, "example"), "utf8"), "sample");
+    writeFileSync(join(cwd, "example"), "changed data");
+    await assert.rejects(snapshot, /unsnapshotted/);
+    await jjApp.close();
+  }
+  console.log(
+    "Native Git and both JJ workspace modes passed without CLI access",
+  );
+} finally {
+  process.env.PATH = env.PATH;
+  rmSync(parent, { recursive: true, force: true });
+}

@@ -44,6 +44,8 @@ With the standalone entry these tools are named `delivery_target` and `delivery_
 
 ## Packages and actions
 
+[Optional native Git and JJ providers](native/README.md) supply strict Git checks, JJ identity and workspace leases through a locally built Rust module. The standard installation remains unchanged.
+
 Under Bun, Delivery looks for OMP’s native VCS bindings in the OMP installation and extension dependencies. For a separate installation, set `OMP_DELIVERY_HOST_ROOT` to a trusted absolute directory containing OMP’s node_modules. Never point it at an untrusted checkout. Node uses supplied providers and direct APIs. Set `cliFallback: false` to disable Delivery’s local command fallback across Git, JJ, GitHub and verification. The default permits fallback for missing capabilities. Provider failures propagate. See [provider setup](docs/providers.md).
 
 Git loads on demand from core unless you supply an override. Existing `omp-delivery-git` imports still work through a compatibility export. No separate Git adapter install is required.
