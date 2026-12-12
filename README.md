@@ -11,12 +11,16 @@ npm ci --offline --ignore-scripts
 npm run check
 ```
 
-Published packages live on the public npm registry (`registry.npmjs.org`). [omppackages.com](https://omppackages.com) is a catalog over that registry; installable entries `omp-delivery-omp` and `omp-delivery-fabric` carry omp keywords so they can appear there after sync. Supporting packages publish without catalog keywords.
+The packages target the public npm registry (`registry.npmjs.org`). [omppackages.com](https://omppackages.com) is a catalog over that registry; installable entries `omp-delivery-omp` and `omp-delivery-fabric` carry omp keywords so they can appear there after sync. Supporting packages publish without catalog keywords.
 
 ```sh
 omp plugin install omp-delivery-omp
 # or: omp plugin install omp-delivery-fabric
 ```
+
+Run `npm run test:packages` to build and install local tarballs offline in a temporary directory. It checks both entry points with only core and contracts installed, then checks the full package set. The test does not publish anything.
+
+Git works with the entry point alone. For JJ or a forge, install the corresponding adapter (for example, `omp-delivery-jj` or `omp-delivery-github`) in the same dependency tree as core. The workspace setup above links all adapters.
 
 From this repo, `npm run publish:packages` dry-runs a publish; `npm run publish:packages:yes` publishes when `NODE_AUTH_TOKEN` or `NPM_TOKEN` is set. The Publish workflow mirrors that via the `NPM_TOKEN` GitHub Actions secret.
 

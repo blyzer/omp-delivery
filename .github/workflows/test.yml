@@ -43,6 +43,7 @@ jobs:
       - run: npm run check
         env:
           DELIVERY_REQUIRE_JJ: '1'
+      - run: npm run test:packages
   host:
     runs-on: ubuntu-latest
     steps:

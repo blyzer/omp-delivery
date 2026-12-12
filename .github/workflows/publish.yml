@@ -19,6 +19,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci --offline --ignore-scripts
       - run: npm run check
+      - run: npm run test:packages
       - name: Publish packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
