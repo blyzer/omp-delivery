@@ -51,7 +51,7 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 | omp | Tool registration and optional PR guard | OMP TypeBox tool schemas |
 | fabric | Versioned provider discovery and optional PR guard | Unmodified Fabric registry |
 
-Vendor list actions return the first page. All PR/MR actions use a positive integer `pr`. Supply a token **environment variable name** via `tokenEnv` for REST adapters. GitHub.com also recognizes GH_TOKEN and GITHUB_TOKEN. Configure tokenEnv for private REST resources and GitHub Enterprise. Validate self-managed hostnames before granting credentials. Network requests reject redirects. Failed requests throw, or produce a blocked readiness result. This is a read-side integration. Existing OMP or external tools own publishing, PR creation and merge operations.
+Vendor list actions return the first page. All PR/MR actions use a positive integer `pr`. Supply a token **environment variable name** via `tokenEnv` for REST adapters. GitHub.com also recognizes GH_TOKEN and GITHUB_TOKEN. Without a token or provider, GitHub reads use the signed-in gh session when fallback is enabled. Configure tokenEnv for authenticated Enterprise HTTPS or private REST reads with fallback disabled. Validate self-managed hostnames before granting credentials. Network requests reject redirects. Failed requests throw, or produce a blocked readiness result. This is a read-side integration. Existing OMP or external tools own publishing, PR creation and merge operations.
 
 ## Verification and readiness
 

@@ -50,7 +50,41 @@ export function settings() {
     throw e;
   }
 }
+function validateOverrides(overrides) {
+  const object = (value) =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  check(object(overrides), "Expected overrides object");
+  for (const [key, value] of Object.entries(overrides)) {
+    if (key === "providers") {
+      check(object(value), "Expected providers object");
+      for (const [id, config] of Object.entries(value)) {
+        check(
+          ["git", "jj", "github"].includes(id) && object(config),
+          "Invalid provider " + id,
+        );
+        check(
+          !Object.hasOwn(overrides, id),
+          "Conflicting adapter and providers for " + id,
+        );
+        for (const [kind, provider] of Object.entries(config)) {
+          check(
+            ["sdk", "mcp"].includes(kind) &&
+              (provider === undefined || object(provider)),
+            "Invalid provider type " + kind,
+          );
+        }
+      }
+    } else {
+      check(
+        (key === "checkRunner" || Object.hasOwn(special, key)) &&
+          typeof value === "function",
+        "Invalid override " + key,
+      );
+    }
+  }
+}
 export function delivery(options, overrides = {}) {
+  validateOverrides(overrides);
   const c = {
     vcs: "git",
     actions: [],

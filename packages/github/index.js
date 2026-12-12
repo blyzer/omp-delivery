@@ -33,23 +33,25 @@ export function create(config) {
         path,
         payload,
       });
-    if (tokenEnv || !payload) {
+    if (tokenEnv || (!payload && config.cliFallback === false)) {
       if (tokenEnv)
         check(process.env[tokenEnv], "Missing configured GitHub token");
       return api(base, tokenEnv, ctx)(path, payload);
     }
     return read(op, ctx, async () => {
-      const args = [
-        "graphql",
-        "-f",
-        "query=" + query,
-        "-f",
-        "owner=" + owner,
-        "-f",
-        "name=" + name,
-        "-F",
-        "pr=" + payload.variables.pr,
-      ];
+      const args = payload
+        ? [
+            "graphql",
+            "-f",
+            "query=" + query,
+            "-f",
+            "owner=" + owner,
+            "-f",
+            "name=" + name,
+            "-F",
+            "pr=" + payload.variables.pr,
+          ]
+        : [path];
       return JSON.parse(
         await (ctx.run ?? run)("gh", ["api", "--hostname", host, ...args], ctx),
       );

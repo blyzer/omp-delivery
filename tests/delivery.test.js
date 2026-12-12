@@ -309,6 +309,14 @@ test("legacy Git imports share the core adapter and ignore replacement trees", a
   git("add", "different");
   const alternate = git("commit-tree", git("write-tree"), "-m", "alternate");
   git("replace", "HEAD", alternate);
+  assert.notEqual(git("rev-parse", "HEAD^{tree}"), original);
+  if (process.versions.bun && process.env.OMP_DELIVERY_HOST_ROOT) {
+    const { nativeRepo } = await import("omp-delivery-core");
+    const handle = (await nativeRepo(cwd, "git")).asGit();
+    const head = await handle.headSha();
+    assert.equal(head, git("rev-parse", "HEAD"));
+    assert.equal(await handle.resolveRef(head + "^{tree}"), original);
+  }
   assert.equal((await legacy.create().snapshot({}, { cwd })).tree, original);
 });
 

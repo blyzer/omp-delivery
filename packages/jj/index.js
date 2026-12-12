@@ -5,13 +5,17 @@ export { fromMcp } from "./provider.js";
 import { isAbsolute } from "node:path";
 const jj = (ctx, ...args) =>
   run("jj", ["--no-pager", "--color", "never", ...args], ctx);
+async function workspaceRoot(options, read, ctx) {
+  if (options.sdk?.root || options.mcp?.root) return read("root", ctx);
+  const native = await nativeRepo(ctx.cwd, "jj");
+  return native?.root() ?? read("root", ctx, () => jj(ctx, "root"));
+}
 export function create(options = {}) {
   const read = select(options);
   return {
     async snapshot(_, ctx) {
       const value = await read("snapshot", ctx, async () => {
-        const workspace = await nativeRepo(ctx.cwd, "jj");
-        const root = workspace?.root() ?? (await jj(ctx, "root"));
+        const root = await workspaceRoot(options, read, ctx);
         const row = await jj(
           ctx,
           "log",
@@ -50,12 +54,15 @@ export function create(options = {}) {
       return { vcs: "jj", root, revision, changeId, clean: !conflict, empty };
     },
     async status(_, ctx) {
+      if (options.sdk?.status || options.mcp?.status)
+        return read("status", ctx);
       const repo = await nativeRepo(ctx.cwd, "jj");
       return repo?.statusSummary
         ? repo.statusSummary(ctx.signal)
         : read("status", ctx, () => jj(ctx, "status"));
     },
     async diff(_, ctx) {
+      if (options.sdk?.diff || options.mcp?.diff) return read("diff", ctx);
       const workspace = await nativeRepo(ctx.cwd, "jj");
       return workspace?.diffText
         ? workspace.diffText([], true, ctx.signal)
@@ -118,10 +125,7 @@ export async function workspace(ctx, parent, options = {}) {
   const { mkdtemp, realpath } = await import("node:fs/promises");
   const { join, isAbsolute, relative, sep } = await import("node:path");
   const { randomUUID } = await import("node:crypto");
-  const native = await nativeRepo(ctx.cwd, "jj");
-  const root = await realpath(
-    native?.root() ?? (await read("root", ctx, () => jj(ctx, "root"))),
-  );
+  const root = await realpath(await workspaceRoot(options, read, ctx));
   const base = await realpath(parent);
   const rel = relative(root, base);
   check(

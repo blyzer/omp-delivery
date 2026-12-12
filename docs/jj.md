@@ -1,6 +1,6 @@
 # Jujutsu providers
 
-OMP supplies native status, diff and workspace root discovery when available. For missing operations Delivery checks a trusted SDK adapter, then an explicitly mapped MCP tool, then the local CLI. A provider error stops execution. Set `jjCli: false` to disable Delivery’s CLI fallback for JJ actions including origin. This setting cannot control how a provider implements its tools.
+Explicit SDK operations take priority, followed by mapped MCP tools. For remaining operations Delivery uses OMP native status, diff and workspace root discovery when available, then the optional local CLI. A provider error stops execution. Set `jjCli: false` to disable Delivery’s CLI fallback for JJ actions including origin. This setting cannot control how a provider implements its tools.
 
 Use a trusted host entry point to supply an already connected MCP SDK client. Tool names below are examples. Delivery does not start a server, choose a credential or bundle a JJ backend.
 

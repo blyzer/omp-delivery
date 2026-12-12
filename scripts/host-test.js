@@ -5,11 +5,19 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 const dir = resolve(process.argv[2]);
-process.env.OMP_DELIVERY_HOST_ROOT = dir;
+process.env.OMP_DELIVERY_HOST_ROOT = "invalid-relative-root";
 const { nativeRepo } = await import("omp-delivery-core");
+await assert.rejects(nativeRepo(dir, "git"), /absolute OMP install/);
+process.env.OMP_DELIVERY_HOST_ROOT = dir;
 assert.equal((await nativeRepo(dir, "git")).kind(), "git");
+execFileSync(
+  process.execPath,
+  ["test", "tests/delivery.test.js", "-t", "ignore replacement trees"],
+  { stdio: "inherit" },
+);
 const cwd = mkdtempSync(join(tmpdir(), "host-test-"));
 try {
+  assert.equal(await nativeRepo(cwd, "jj"), null);
   const file = join(cwd, "config.json");
   writeFileSync(file, JSON.stringify({ actions: ["snapshot"] }));
   process.env.OMP_DELIVERY_CONFIG = file;

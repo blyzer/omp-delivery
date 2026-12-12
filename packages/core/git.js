@@ -16,34 +16,39 @@ export function fromMcp(client, tools) {
 }
 export function create(options = {}) {
   const read = selectProvider(options, "Git");
+  const supplied = (op) => options.sdk?.[op] || options.mcp?.[op];
   return {
     async snapshot(_, ctx) {
-      const repo = await nativeRepo(ctx.cwd, "git");
+      const repo = ["root", "head", "tree"].every(supplied)
+        ? null
+        : await nativeRepo(ctx.cwd, "git");
       const handle = repo?.asGit();
       const root =
-        repo?.root() ??
+        (supplied("root") ? null : repo?.root()) ??
         (await read("root", ctx, () =>
           git(ctx, "rev-parse", "--show-toplevel"),
         ));
       check(typeof root === "string" && isAbsolute(root), "Invalid Git root");
-      const revision = handle?.headSha
-        ? await handle.headSha(ctx.signal)
-        : await read("head", ctx, () =>
-            git(ctx, "rev-parse", "--verify", "HEAD"),
-          );
+      const revision =
+        !supplied("head") && handle?.headSha
+          ? await handle.headSha(ctx.signal)
+          : await read("head", ctx, () =>
+              git(ctx, "rev-parse", "--verify", "HEAD"),
+            );
       check(
         typeof revision === "string" &&
           /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision),
         "Expected a committed Git HEAD",
       );
-      const tree = handle?.resolveRef
-        ? await handle.resolveRef(revision + "^{tree}", ctx.signal)
-        : await read(
-            "tree",
-            ctx,
-            () => git(ctx, "rev-parse", revision + "^{tree}"),
-            { revision },
-          );
+      const tree =
+        !supplied("tree") && handle?.resolveRef
+          ? await handle.resolveRef(revision + "^{tree}", ctx.signal)
+          : await read(
+              "tree",
+              ctx,
+              () => git(ctx, "rev-parse", revision + "^{tree}"),
+              { revision },
+            );
       check(
         typeof tree === "string" &&
           tree.length === revision.length &&
@@ -87,6 +92,7 @@ export function create(options = {}) {
       };
     },
     async status(_, ctx) {
+      if (supplied("status")) return read("status", ctx);
       const repo = await nativeRepo(ctx.cwd, "git");
       if (repo?.statusSummary) {
         return repo.statusSummary(ctx.signal);
@@ -94,6 +100,7 @@ export function create(options = {}) {
       return read("status", ctx, () => git(ctx, "status", "--porcelain"));
     },
     async diff(_, ctx) {
+      if (supplied("diff")) return read("diff", ctx);
       const repo = await nativeRepo(ctx.cwd, "git");
       if (repo?.uncommittedDiff) {
         return repo.uncommittedDiff([], ctx.signal);

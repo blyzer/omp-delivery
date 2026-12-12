@@ -1,7 +1,6 @@
-import { createRequire } from "node:module";
 import { realpathSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { check, remote } from "omp-delivery-contracts";
 import { run } from "./io.js";
 
@@ -29,17 +28,17 @@ async function discover() {
   // The OMP native module imports Bun APIs. Plain Node uses the CLI adapter.
   if (!process.versions.bun) return null;
   const root = hostRoot();
-  const sources = root
-    ? [join(root, "package.json"), import.meta.url]
-    : [import.meta.url];
+  const here = dirname(fileURLToPath(import.meta.url));
+  const sources = root ? [root, here] : [here];
   for (const source of sources) {
     let path;
     try {
-      path = createRequire(source).resolve(specifier);
+      path = Bun.resolveSync(specifier, source);
     } catch (error) {
       if (
         error.code !== "MODULE_NOT_FOUND" &&
-        error.code !== "ERR_MODULE_NOT_FOUND"
+        error.code !== "ERR_MODULE_NOT_FOUND" &&
+        error.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED"
       )
         throw error;
       continue;
@@ -56,9 +55,19 @@ async function discover() {
 
 let bindings;
 export async function nativeRepo(cwd, kind) {
-  const vcs = await (bindings ??= discover());
+  const vcs = await (bindings ??= discover().catch((error) => {
+    bindings = undefined;
+    throw error;
+  }));
   if (!vcs) return null;
-  if (kind === "jj") return vcs.jj(cwd);
+  if (kind === "jj") {
+    try {
+      return vcs.jj(cwd);
+    } catch (error) {
+      if (error.code === "NotARepository") return null;
+      throw error;
+    }
+  }
   const repo = vcs.repo(cwd);
   if (kind === "git") check(repo?.kind() === "git", "Expected a Git checkout");
   return repo;

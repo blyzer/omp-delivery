@@ -59,11 +59,10 @@ test("Git MCP origin and SDK checks support CLI-free delivery", async (t) => {
   push = "https://github.com/upstream/project";
   await assert.rejects(app.invoke("target", {}, ctx), /Different fetch/);
   push = url;
-  if (!process.versions.bun) {
-    await app.invoke("claim", {}, { ...ctx, sessionId: "a" });
-    await app.invoke("verify", {}, { ...ctx, sessionId: "b" });
-    assert.equal(checks, 1);
-  }
+
+  await app.invoke("claim", {}, { ...ctx, sessionId: "a" });
+  await app.invoke("verify", {}, { ...ctx, sessionId: "b" });
+  assert.equal(checks, 1);
   sdk.strictStatus = () => ({ revision: "0".repeat(40), clean: true });
   await assert.rejects(app.invoke("snapshot", {}, ctx), /Git head changed/);
 });
@@ -130,4 +129,68 @@ test("Enterprise uses only explicitly supplied credentials or providers", async 
     github({ ...config, mcp }).pull({ pr: 1 }, {}),
     /provider failed/,
   );
+});
+test("GitHub REST keeps signed-in gh when no token or provider is configured", async () => {
+  const config = { repo, host: "enterprise.example" };
+  const calls = [];
+  const context = {
+    run: async (cmd, args) => {
+      calls.push([cmd, ...args]);
+      return "[]";
+    },
+    fetch: async () => {
+      assert.fail("unexpected anonymous request");
+    },
+  };
+  await github(config).rules({}, context);
+  await github(config).releases({}, context);
+  assert.deepEqual(
+    calls,
+    ["rulesets", "releases?per_page=10"].map((path) => [
+      "gh",
+      "api",
+      "--hostname",
+      config.host,
+      "repos/" + repo + "/" + path,
+    ]),
+  );
+  await github({ ...config, cliFallback: false }).rules(
+    {},
+    {
+      fetch: async (url, options) => {
+        assert.equal(options.headers.Authorization, undefined);
+        return Response.json([]);
+      },
+    },
+  );
+});
+test("explicit Git and JJ operations precede native discovery", async () => {
+  for (const vcs of ["git", "jj"]) {
+    const app = delivery(
+      { vcs, actions: ["status", "diff"], cliFallback: false },
+      {
+        providers: {
+          [vcs]: {
+            sdk: { status: () => "sdk" },
+            mcp: { status: () => "unused", diff: () => "mapped" },
+          },
+        },
+      },
+    );
+    assert.equal(await app.invoke("status", {}, ctx), "sdk");
+    assert.equal(await app.invoke("diff", {}, ctx), "mapped");
+    await app.close();
+  }
+});
+test("invalid and conflicting overrides fail before registration", () => {
+  for (const overrides of [
+    { provider: {} },
+    { checkRunner: true },
+    { git: () => ({}), providers: { git: { sdk: {} } } },
+    { providers: { gti: {} } },
+    { providers: { git: { sddk: {} } } },
+    { providers: { git: { sdk: 1 } } },
+  ]) {
+    assert.throws(() => delivery({}, overrides), /Invalid|Conflicting/);
+  }
 });
