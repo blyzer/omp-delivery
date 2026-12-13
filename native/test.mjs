@@ -35,6 +35,10 @@ try {
   process.env.PATH = join(parent, "no-commands");
   const cwd = join(parent, "git");
   command(parent, "git", "init", "-q", cwd);
+  await assert.rejects(
+    standaloneGit.strictStatus({ cwd }),
+    /does not have any commits/,
+  );
   const git = (...args) =>
     command(
       cwd,
@@ -101,6 +105,7 @@ try {
     const cwd = join(parent, mode.slice(2));
     command(parent, "jj", "git", "init", mode, cwd);
     command(cwd, "jj", "git", "remote", "add", "origin", url);
+    writeFileSync(join(cwd, ".gitignore"), "ignored.txt\n");
     writeFileSync(join(cwd, "example"), "sample");
     const ids = command(
       cwd,
@@ -121,6 +126,15 @@ try {
       (await jjApp.invoke("target", {}, { cwd })).repository,
       "github.com/fork/project",
     );
+    writeFileSync(join(cwd, "ignored.txt"), "ignored");
+    assert.deepEqual(await snapshot(), state);
+    const added = join(cwd, "new.txt");
+    writeFileSync(added, "untracked");
+    await assert.rejects(snapshot, /unsnapshotted/);
+    writeFileSync(added, Buffer.alloc(1024 * 1024 + 1));
+    await assert.rejects(snapshot, /JJ skipped working files/);
+    rmSync(added);
+    assert.deepEqual(await snapshot(), state);
     const leaseName = "delivery-00000000-0000-4000-8000-000000000000";
     await assert.rejects(
       () =>
@@ -191,11 +205,34 @@ try {
       state.revision,
     );
     assert.ok(command(cwd, "jj", "workspace", "list").includes(lease.name));
+    // Rewriting the parent rebases the child without updating its files.
+    const runJJ = (...args) => command(cwd, "jj", ...args);
+    writeFileSync(join(cwd, "example"), "rewritten parent");
+    runJJ("log");
+    await assert.rejects(jj.snapshot({ cwd: lease.cwd }), /Stale JJ workspace/);
     await Promise.all([lease.release(), lease.release()]);
+    const operation = () =>
+      runJJ("op", "log", "--no-graph", "--limit", "1", "-T", "id");
+    const releasedAt = operation();
+    // Bypass the lease's cached release promise to exercise native idempotence.
+    await jj.forget({ cwd, name: lease.name });
+    assert.equal(operation(), releasedAt);
     assert.ok(!command(cwd, "jj", "workspace", "list").includes(lease.name));
     assert.equal(readFileSync(join(lease.cwd, "example"), "utf8"), "sample");
     writeFileSync(join(cwd, "example"), "changed data");
     await assert.rejects(snapshot, /unsnapshotted/);
+    // Make two edits to the same line on sibling changes, then merge them.
+    runJJ("new");
+    writeFileSync(join(cwd, "example"), "left");
+    const left = runJJ("log", "-r", "@", "--no-graph", "-T", "commit_id");
+    runJJ("new", "@-");
+    writeFileSync(join(cwd, "example"), "right");
+    runJJ("new", left, "@");
+    assert.equal((await snapshot()).clean, false);
+    await assert.rejects(
+      workspace({ cwd }, parent, { sdk: jj, cliFallback: false }),
+      /Cannot lease a conflicting working copy/,
+    );
     await jjApp.close();
   }
   console.log(
