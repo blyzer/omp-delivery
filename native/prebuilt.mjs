@@ -30,7 +30,7 @@ if (command === "pack" && directory && expected === target && !extra.length) {
     // Unload the probe before replacing the installed file on Windows.
     execFileSync(process.execPath, ["-e", `
       const addon = require(process.argv[1]);
-      for (const key of ["gitOrigin", "gitStrictStatus", "jjOrigin", "jjRoot",
+      for (const key of ["gitHead", "gitTree", "gitRoot", "gitOrigin", "gitStrictStatus", "jjOrigin", "jjRoot",
         "jjSnapshot", "jjBookmarks", "jjOperations", "jjStack", "jjWorkspaces",
         "jjAdd", "jjForget"]) {
         if (typeof addon[key] !== "function") throw new Error("Missing export " + key);
