@@ -1,47 +1,51 @@
-import { nativeRepo } from "./vcs.js";
+import { checkedOrigin } from "./providers.js";
+import { check } from "omp-delivery-contracts";
 
-// Probe method presence only. An OMP handle is needed only for operations
-// that can actually use it and have no explicit override.
-export async function vcsRoutes(id, methods, options, ctx) {
-  const git = id === "git";
-  const cli = options.cliFallback !== false && (git || options.jjCli !== false);
-  const operations = methods.flatMap((op) =>
-    git && op === "snapshot" ? ["root", "head", "tree", "strictStatus"] : [op],
-  );
-  const routes = {};
-  let repo, handle;
-  const inspect = {
-    root: () => repo?.root,
-    head: () => (handle ??= repo?.asGit())?.headSha,
-    tree: () => (handle ??= repo?.asGit())?.resolveRef,
-    status: () => repo?.statusSummary,
-    diff: () => (git ? repo?.uncommittedDiff : repo?.diffText),
-  };
-  for (const op of operations) {
+// Each adapter supplies the actual implementations. Resolving a route never
+// invokes a provider or a command. Cache OMP handles only for this request.
+export function vcsResolver(options, label, ctx, operations, open) {
+  let host;
+  async function resolve(op) {
     ctx.signal?.throwIfAborted();
-    const explicit = ["sdk", "mcp"].find((kind) => options[kind]?.[op]);
-    if (explicit) {
-      routes[op] =
-        typeof options[explicit][op] === "function" ? explicit : "missing";
-      continue;
+    const { omp, cli } = operations[op];
+    const supplied = (kind) => {
+      const provider = options[kind];
+      if (!provider?.[op]) return;
+      if (typeof provider[op] !== "function") return { route: "missing" };
+      const call = (extra) =>
+        provider[op]({ cwd: ctx.cwd, signal: ctx.signal, ...extra });
+      return {
+        route: kind,
+        call:
+          op === "origin" && kind !== "standalone"
+            ? async (extra) => checkedOrigin(await call(extra))
+            : call,
+      };
+    };
+    const explicit = supplied("sdk") ?? supplied("mcp");
+    if (explicit) return explicit;
+    if (omp) {
+      const call = omp(await (host ??= open()));
+      if (call) return { route: "omp", call };
     }
-    if (Object.hasOwn(inspect, op)) {
-      if (repo === undefined) repo = await nativeRepo(ctx.cwd, id);
-      if (typeof inspect[op]() === "function") {
-        routes[op] = "omp";
-        continue;
-      }
-    }
-    routes[op] =
-      git && options.standalone?.[op]
-        ? typeof options.standalone[op] === "function"
-          ? "standalone"
-          : "missing"
-        : cli
-          ? "cli"
-          : "missing";
-    if (!git && op === "snapshot" && routes[op] === "cli")
-      operations.push("root");
+    const standalone = supplied("standalone");
+    if (standalone) return standalone;
+    if (
+      cli &&
+      (options.cliFallback === undefined || options.cliFallback === true)
+    )
+      return { route: "cli", call: cli };
+    return { route: "missing" };
   }
-  return routes;
+  return {
+    async route(op) {
+      return (await resolve(op)).route;
+    },
+    async read(op, extra) {
+      const { call } = await resolve(op);
+      ctx.signal?.throwIfAborted();
+      check(call, "Missing " + label + " capability: " + op);
+      return call(extra);
+    },
+  };
 }

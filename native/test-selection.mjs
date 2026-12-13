@@ -14,9 +14,7 @@ if (!dir) {
   try {
     for (const file of ["index.js", "delivery.node"])
       copyFileSync(new URL(file, import.meta.url), join(temp, file));
-    execFileSync(process.execPath, [process.argv[1], temp], {
-      stdio: "inherit",
-    });
+    execFileSync(process.execPath, [process.argv[1], temp], { stdio: "inherit" });
   } finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
   }
@@ -34,6 +32,11 @@ if (!dir) {
       { providers: { git } },
     );
     try {
+      if (expected === undefined) {
+        await assert.rejects(app.capabilities({ cwd }), /absolute OMP install/);
+        await assert.rejects(app.invoke("snapshot", {}, { cwd }), /absolute OMP install/);
+        return;
+      }
       const routes = await app.capabilities({ cwd });
       assert.deepEqual(routes.git, {
         root: expected,
@@ -48,7 +51,7 @@ if (!dir) {
   };
   // Only Bun discovers OMP. Node should use gix even with a bad host path.
   if (process.versions.bun) {
-    await assert.rejects(snapshot, /absolute OMP install/);
+    await snapshot();
   } else {
     assert.equal(
       (await snapshot("standalone")).revision,

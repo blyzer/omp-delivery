@@ -8,7 +8,7 @@ import {
   prSchema,
   positive,
 } from "omp-delivery-contracts";
-import { vcsRoutes } from "./discovery.js";
+export { vcsResolver } from "./discovery.js";
 import { Runtime } from "./runtime.js";
 export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
@@ -171,13 +171,13 @@ export function delivery(options, overrides = {}) {
       }
       const adapter = await moduleFor(id);
       const options = optionsFor(id);
-      if (id === c.vcs) {
-        result[id] = await vcsRoutes(id, methods, options, ctx);
+      if (adapter.routes) {
+        result[id] = await adapter.routes(methods, options, ctx);
       } else {
         result[id] = Object.fromEntries(
           methods.map((op) => [
             op,
-            id === "github" ? adapter.githubRoute(options, op).route : "https",
+            adapter.route?.(options, op).route ?? "unknown",
           ]),
         );
       }

@@ -99,3 +99,77 @@ test("no actions probe nothing and cancellation is respected", async () => {
   );
   await app.close();
 });
+
+test("HTTPS-only forges reject partial overrides and recognize whole adapters", async () => {
+  for (const forge of ["gitlab", "bitbucket", "azure", "forgejo"]) {
+    const config = {
+      root: cwd,
+      forge,
+      repo: forge === "azure" ? "org/project/repo" : "owner/repo",
+      actions: ["pull"],
+    };
+    for (const kind of ["sdk", "mcp"]) {
+      assert.throws(
+        () =>
+          delivery(config, {
+            providers: { [forge]: { [kind]: { pull: unused } } },
+          }),
+        /Invalid provider/,
+      );
+    }
+    for (const override of [false, true]) {
+      const app = delivery(config, {
+        git: unused,
+        ...(override ? { [forge]: unused } : {}),
+      });
+      try {
+        assert.deepEqual((await app.capabilities({ cwd }))[forge], {
+          pull: override ? "override" : "https",
+        });
+      } finally {
+        await app.close();
+      }
+    }
+  }
+});
+
+test("VCS discovery agrees with execution and never invokes the selected method", async () => {
+  for (const vcs of ["git", "jj"]) {
+    const calls = [];
+    const providers = {
+      [vcs]: {
+        sdk: {
+          status() {
+            calls.push("sdk");
+            return "sdk";
+          },
+        },
+        mcp: {
+          status: unused,
+          diff() {
+            calls.push("mcp");
+            return "mcp";
+          },
+        },
+      },
+    };
+    const app = delivery(
+      { vcs, actions: ["status", "diff", "origin"], cliFallback: false },
+      { providers },
+    );
+    try {
+      const routes = (await app.capabilities({ cwd }))[vcs];
+      assert.deepEqual(calls, []);
+      for (const op of ["status", "diff"])
+        assert.equal(await app.invoke(op, {}, { cwd }), routes[op]);
+      assert.deepEqual(calls, ["sdk", "mcp"]);
+      assert.equal(routes.origin, "missing");
+      await assert.rejects(
+        app.invoke("origin", {}, { cwd }),
+        /Missing .* capability: origin/,
+      );
+    } finally {
+      await app.close();
+    }
+  }
+});

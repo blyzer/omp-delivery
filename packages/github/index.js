@@ -10,7 +10,7 @@ const query = `query($owner:String!, $name:String!, $pr:Int!){
 export function fromMcp(client, tools) {
   return bindMcp(client, tools, ["pull", "rules", "releases"], "GitHub");
 }
-export function githubRoute(config, op) {
+export function route(config, op) {
   const tokenEnv =
     config.tokenEnv ??
     ((config.host ?? "github.com") === "github.com"
@@ -38,15 +38,15 @@ export function create(config) {
     : "https://" + host + "/api/v3/";
   const read = selectProvider(config, "GitHub");
   async function request(op, ctx, path, payload) {
-    const { route, tokenEnv } = githubRoute(config, op);
-    if (route === "sdk" || route === "mcp")
+    const { route: selected, tokenEnv } = route(config, op);
+    if (selected === "sdk" || selected === "mcp")
       return read(op, ctx, undefined, {
         host,
         repo: config.repo,
         path,
         payload,
       });
-    if (route === "https" || route === "missing-token") {
+    if (selected === "https" || selected === "missing-token") {
       if (tokenEnv)
         check(process.env[tokenEnv], "Missing configured GitHub token");
       return api(base, tokenEnv, ctx)(path, payload);

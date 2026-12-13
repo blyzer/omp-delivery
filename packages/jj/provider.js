@@ -1,4 +1,4 @@
-import { bindMcp, selectProvider } from "omp-delivery-core";
+import { bindMcp } from "omp-delivery-core";
 export function fromMcp(client, tools) {
   return bindMcp(
     client,
@@ -16,15 +16,6 @@ export function fromMcp(client, tools) {
       "diff",
       "origin",
     ],
-    "JJ",
-  );
-}
-export function select(options) {
-  return selectProvider(
-    {
-      ...options,
-      cliFallback: options.jjCli === false ? false : options.cliFallback,
-    },
     "JJ",
   );
 }
