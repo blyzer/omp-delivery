@@ -1,7 +1,8 @@
 // Explicit host import only. Never search the checkout being inspected for code.
 import { createRequire } from "node:module";
 const native = createRequire(import.meta.url)("./delivery.node");
-const deliveryName = /^delivery-[0-9a-f-]{36}$/;
+const deliveryName =
+  /^delivery-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const git = {
   origin: ({ cwd }) => native.gitOrigin(cwd),

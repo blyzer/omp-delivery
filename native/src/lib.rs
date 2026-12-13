@@ -32,12 +32,19 @@ where
 }
 
 fn delivery_workspace_name(name: &str) -> Result<&str> {
+    let Some(rest) = name.strip_prefix("delivery-") else {
+        anyhow::bail!("Expected a delivery workspace");
+    };
+    let bytes = rest.as_bytes();
     ensure!(
-        name.len() == "delivery-".len() + 36
-            && name.starts_with("delivery-")
-            && name.as_bytes()[9..]
-                .iter()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-')),
+        bytes.len() == 36
+            && bytes[8] == b'-'
+            && bytes[13] == b'-'
+            && bytes[18] == b'-'
+            && bytes[23] == b'-'
+            && bytes.iter().enumerate().all(|(i, b)| {
+                matches!(i, 8 | 13 | 18 | 23) || matches!(b, b'0'..=b'9' | b'a'..=b'f')
+            }),
         "Expected a delivery workspace"
     );
     Ok(name)
@@ -96,7 +103,9 @@ pub async fn git_strict_status(cwd: String) -> napi::Result<Status> {
 }
 
 fn load(cwd: &str) -> Result<Workspace> {
-    let root = Path::new(cwd)
+    let cwd = Path::new(cwd);
+    ensure!(cwd.is_absolute(), "Expected absolute JJ path");
+    let root = cwd
         .ancestors()
         .find(|p| p.join(".jj").is_dir())
         .context("Missing JJ workspace")?;
@@ -138,6 +147,7 @@ async fn current(
     );
     // Compare under the working-copy lock without committing a new identity.
     // A changed tree belongs to the user’s snapshot workflow.
+    // Snapshot may write blobs/trees into the store for observed files.
     let (tree, stats) = wc
         .snapshot(&SnapshotOptions {
             base_ignores: GitIgnoreFile::empty(),
@@ -160,7 +170,7 @@ async fn current(
 
 #[napi]
 pub async fn jj_snapshot(cwd: String) -> napi::Result<Identity> {
-    tokio::task::spawn_blocking(move || {
+    blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let mut ws = load(&cwd)?;
             let (repo, commit) = current(&mut ws).await?;
@@ -178,13 +188,11 @@ pub async fn jj_snapshot(cwd: String) -> napi::Result<Identity> {
         })
     })
     .await
-    .map_err(|err| error(err.into()))?
-    .map_err(error)
 }
 
 #[napi]
 pub async fn jj_add(cwd: String, path: String, name: String) -> napi::Result<bool> {
-    tokio::task::spawn_blocking(move || {
+    blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let mut ws = load(&cwd)?;
             let (repo, commit) = current(&mut ws).await?;
@@ -208,7 +216,7 @@ pub async fn jj_add(cwd: String, path: String, name: String) -> napi::Result<boo
                 "Workspace already exists"
             );
             std::fs::create_dir(target)?;
-            let (mut child, repo) = Workspace::init_workspace_with_existing_repo(
+            let (mut child, repo) = match Workspace::init_workspace_with_existing_repo(
                 target,
                 ws.repo_path(),
                 &repo,
@@ -216,7 +224,14 @@ pub async fn jj_add(cwd: String, path: String, name: String) -> napi::Result<boo
                 name.to_owned(),
                 Some(ws.workspace_name()),
             )
-            .await?;
+            .await
+            {
+                Ok(value) => value,
+                Err(err) => {
+                    let _ = std::fs::remove_dir(target);
+                    return Err(err.into());
+                }
+            };
             let mut tx = repo.start_transaction();
             tx.set_workspace_name(ws.workspace_name());
             let child_commit = tx.repo_mut().check_out(name.to_owned(), &commit).await?;
@@ -229,13 +244,11 @@ pub async fn jj_add(cwd: String, path: String, name: String) -> napi::Result<boo
         })
     })
     .await
-    .map_err(|err| error(err.into()))?
-    .map_err(error)
 }
 
 #[napi]
 pub async fn jj_forget(cwd: String, name: String) -> napi::Result<bool> {
-    tokio::task::spawn_blocking(move || {
+    blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let ws = load(&cwd)?;
             let repo = ws.load_at_head().await?;
@@ -244,6 +257,10 @@ pub async fn jj_forget(cwd: String, name: String) -> napi::Result<bool> {
                 name != ws.workspace_name(),
                 "Expected a delivery workspace"
             );
+            if repo.view().get_wc_commit_id(name).is_none() {
+                ws.repo_loader().workspace_store().forget(&[name])?;
+                return Ok(true);
+            }
             let mut tx = repo.start_transaction();
             tx.set_workspace_name(ws.workspace_name());
             tx.repo_mut().remove_workspace(name).await?;
@@ -254,12 +271,11 @@ pub async fn jj_forget(cwd: String, name: String) -> napi::Result<bool> {
         })
     })
     .await
-    .map_err(|err| error(err.into()))?
-    .map_err(error)
 }
 
 // Reopen with replacement objects disabled for both identity and status.
 fn git(cwd: &str) -> Result<gix::Repository> {
+    ensure!(Path::new(cwd).is_absolute(), "Expected absolute Git path");
     let found = gix::discover(cwd)?;
     let repo = gix::open::Options::default()
         .config_overrides(["core.useReplaceRefs=false", "status.showUntrackedFiles=all"])
@@ -308,7 +324,7 @@ pub async fn jj_root(cwd: String) -> napi::Result<String> {
 }
 #[napi]
 pub async fn jj_origin(cwd: String) -> napi::Result<Origin> {
-    tokio::task::spawn_blocking(move || {
+    blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let ws = load(&cwd)?;
             let repo = ws.load_at_head().await?;
@@ -320,6 +336,4 @@ pub async fn jj_origin(cwd: String) -> napi::Result<Origin> {
         })
     })
     .await
-    .map_err(|err| error(err.into()))?
-    .map_err(error)
 }

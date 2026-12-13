@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { delivery } from "omp-delivery-core";
@@ -127,12 +133,36 @@ try {
         }),
       /Expected external workspace path/,
     );
+    const link = join(parent, mode.slice(2) + "-link");
+    symlinkSync(cwd, link);
+    await assert.rejects(
+      () =>
+        jj.add({
+          cwd: link,
+          path: join(cwd, "inside"),
+          name: leaseName,
+          revision: "@",
+          colocate: false,
+        }),
+      /Expected external workspace path/,
+    );
     assert.throws(
       () =>
         jj.add({
           cwd,
           path: join(parent, "bad-name"),
           name: "delivery-not-a-uuid",
+          revision: "@",
+          colocate: false,
+        }),
+      /Invalid workspace lease/,
+    );
+    assert.throws(
+      () =>
+        jj.add({
+          cwd,
+          path: join(parent, "loose-name"),
+          name: "delivery-" + "-".repeat(36),
           revision: "@",
           colocate: false,
         }),
