@@ -18,11 +18,11 @@ test("failed native installs preserve the existing module", t => {
   const run = (action, value) => execFileSync(process.execPath,
     [script, action, dir, value], { encoding: "utf8", stdio: "pipe" });
   const target = process.platform + "-" + process.arch;
-  assert.throws(() => run("pack", "wrong-target"), /Usage/);
+  assert.throws(() => run("pack", "wrong-target"), /pack <directory>/);
   assert.throws(() => run("install", "0".repeat(64)), /ENOENT/);
   const sha = run("pack", target).trim();
   assert.equal(sha, createHash("sha256").update("original").digest("hex"));
-  assert.throws(() => run("install", sha), /Command failed/);
+  assert.throws(() => run("install", sha.toUpperCase()), /Command failed/);
   writeFileSync(join(dir, "delivery-" + target + ".node"), "modified");
   assert.throws(() => run("install", sha), /SHA-256 mismatch/);
   assert.throws(() => run("install", "abc"), /Usage/);

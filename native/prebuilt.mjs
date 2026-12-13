@@ -4,11 +4,14 @@ import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+if (process.versions.bun || process.release?.name !== "node")
+  throw new Error("Run native/prebuilt.mjs with Node.js (recommended Node 24)");
+
 const root = fileURLToPath(new URL(".", import.meta.url));
 const target = process.platform + "-" + process.arch;
 if (!/^(linux|darwin|win32)-(arm64|x64)$/.test(target))
   throw new Error("Unsupported native target " + target);
-if (process.platform === "linux" && !process.report.getReport().header.glibcVersionRuntime)
+if (process.platform === "linux" && !process.report?.getReport?.()?.header?.glibcVersionRuntime)
   throw new Error("Linux prebuilds require glibc");
 
 const name = "delivery-" + target + ".node";
@@ -20,9 +23,9 @@ if (command === "pack" && directory && expected === target && !extra.length) {
   const bytes = readFileSync(destination);
   writeFileSync(join(directory, name), bytes, { flag: "wx" });
   console.log(digest(bytes));
-} else if (command === "install" && directory && /^[a-f0-9]{64}$/.test(expected) && !extra.length) {
+} else if (command === "install" && directory && /^[a-f0-9]{64}$/i.test(expected) && !extra.length) {
   const bytes = readFileSync(join(directory, name));
-  if (digest(bytes) !== expected) throw new Error("Native SHA-256 mismatch");
+  if (digest(bytes) !== expected.toLowerCase()) throw new Error("Native SHA-256 mismatch");
   const temp = mkdtempSync(join(root, ".install-"));
   try {
     const staged = join(temp, "delivery.node");
@@ -41,5 +44,5 @@ if (command === "pack" && directory && expected === target && !extra.length) {
     rmSync(temp, { recursive: true, force: true });
   }
 } else {
-  throw new Error("Usage: node native/prebuilt.mjs install <directory> <sha256> (expects " + name + ")");
+  throw new Error("Usage: node native/prebuilt.mjs install <directory> <sha256> (expects " + name + ")\n       node native/prebuilt.mjs pack <directory> " + target);
 }

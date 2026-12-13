@@ -5,7 +5,12 @@ on:
     branches: [main]
     paths: ['native/**', '.github/actions/build-native/**', '.github/workflows/prebuild.yml']
   pull_request:
-    paths: ['.github/workflows/prebuild.yml', 'native/prebuilt.mjs']
+    paths:
+      - '.github/workflows/prebuild.yml'
+      - '.github/actions/build-native/**'
+      - 'native/prebuilt.mjs'
+      - 'native/test-selection.mjs'
+      - 'tests/prebuilt.test.js'
 permissions:
   contents: read
 jobs:
@@ -38,6 +43,7 @@ jobs:
       - name: Verify installation and provider selection
         shell: bash
         run: |
+          node --test tests/prebuilt.test.js
           mkdir artifacts
           sha=$(node native/prebuilt.mjs pack artifacts "$TARGET")
           rm native/delivery.node
