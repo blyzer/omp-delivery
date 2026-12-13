@@ -8,4 +8,4 @@ The optional Fabric Bash routing change is separate in blyzer/omp-fabric#16. No 
 
 ## CI coverage
 
-Linux and Windows verify the JJ 0.48.0 archive checksum before installation. Set `DELIVERY_REQUIRE_JJ=1` locally to reproduce the mandatory JJ checks. The Linux host job pins the unmodified Fabric commit and installs its locked OMP dependency. It compares the entire snapshot returned by the standalone tool with the registry action. This tests the two bridges with fixture sessions, without model calls or credentials.
+The matrix and host jobs pin Node 24. Linux, Windows and macOS select the JJ 0.48.0 archive by OS and architecture (x64 or ARM64) and verify SHA-256 before extraction. Downloads allow three attempts within a five-minute install step. A checksum mismatch fails immediately. Set `DELIVERY_REQUIRE_JJ=1` locally to reproduce the mandatory JJ checks. The Linux host job pins the unmodified Fabric commit and installs its locked OMP dependency. It compares the entire snapshot returned by the standalone tool with the registry action. This tests the two bridges with fixture sessions, without model calls or credentials.
