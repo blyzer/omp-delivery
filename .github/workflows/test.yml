@@ -35,9 +35,14 @@ jobs:
           $archive = Join-Path $env:RUNNER_TEMP $file
           $dir = Join-Path $env:RUNNER_TEMP 'jj-bin'
           $url = "https://github.com/jj-vcs/jj/releases/download/v0.48.0/$file"
+          $timeouts = if ($PSVersionTable.PSVersion -ge [version]'7.4') {
+            @{ ConnectionTimeoutSeconds = 15; OperationTimeoutSeconds = 60 }
+          } else {
+            @{ TimeoutSec = 60 }
+          }
           for ($attempt = 1; $attempt -le 3; $attempt++) {
             try {
-              Invoke-WebRequest -Uri $url -OutFile $archive -ConnectionTimeoutSeconds 15 -OperationTimeoutSeconds 60 -ErrorAction Stop
+              Invoke-WebRequest -Uri $url -OutFile $archive @timeouts -ErrorAction Stop
               break
             } catch {
               if ($attempt -eq 3) { throw }

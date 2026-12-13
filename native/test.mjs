@@ -274,10 +274,11 @@ try {
         await assertStale();
         // A corrupt object must still report a storage error.
         writeFileSync(record, Buffer.from([0xff]));
-        await assert.rejects(
-          jj.stack({ cwd: lease.cwd }),
-          /Error when reading object/,
-        );
+        await assert.rejects(jj.stack({ cwd: lease.cwd }), (error) => {
+          assert.doesNotMatch(error.message, /Stale JJ workspace/);
+          assert.ok(error.message.includes(checkoutOp), error.message);
+          return true;
+        });
       } finally {
         rmSync(record, { force: true });
         renameSync(saved, record);
