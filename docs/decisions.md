@@ -25,3 +25,7 @@ Reviewed against [Fabric 712ed99](https://github.com/blyzer/omp-fabric/tree/712e
 - Comparable measurements for any efficiency claim
 
 Use one owner per mutation. Never replay an uncertain write through another provider. Replacement applies to new calls. Existing resources retain their creator until released or explicitly transferred.
+
+## Native JJ inspection
+
+OMP 19.5.1 exposes JJ root, status and diff through its workspace bindings. It lacks bookmark targets, workspace lists, operation history and commit ancestry. The opt-in provider uses jj-lib 0.48 for these four actions. It reads a single recorded operation and refuses divergent heads because loading at head can implicitly reconcile them. Keep OMP status and diff, preserve the standalone CLI adapter and revisit the native reads if OMP exposes equivalent data. No new pipeline actions or automatic retries are needed.

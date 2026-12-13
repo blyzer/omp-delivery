@@ -12,6 +12,10 @@ export const jj = {
   origin: ({ cwd }) => native.jjOrigin(cwd),
   root: ({ cwd }) => native.jjRoot(cwd),
   snapshot: ({ cwd }) => native.jjSnapshot(cwd),
+  bookmarks: ({ cwd }) => native.jjBookmarks(cwd),
+  operations: ({ cwd }) => native.jjOperations(cwd),
+  stack: ({ cwd }) => native.jjStack(cwd),
+  workspaces: ({ cwd }) => native.jjWorkspaces(cwd),
   add: ({ cwd, path, name, revision, colocate }) => {
     if (revision !== "@" || colocate !== false || !deliveryName.test(name))
       throw new Error("Invalid workspace lease");

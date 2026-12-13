@@ -43,9 +43,22 @@ try {
 }
 ```
 
+## JJ inspection
+
+The optional native provider returns structured arrays for four existing actions. The CLI adapter continues to return display text. Rebuild the module after updating the source.
+
+| Action | Records |
+| --- | --- |
+| `bookmarks` | Local names, added and removed target commit IDs, and conflict flags |
+| `workspaces` | Workspace names, recorded revision IDs, and which workspace is current |
+| `operations` | Up to 15 recent operation IDs, parent IDs, descriptions, and snapshot flags |
+| `stack` | The recorded working-copy commit and its ancestors across all parents, up to 20 generations including the starting commit. Includes revision, change ID, parents, first description line and conflict flag |
+
+These actions read recorded state. They do not snapshot pending edits or reconcile divergent operation heads. If multiple heads exist, resolve the divergence in JJ before inspecting again. Use `snapshot` for verification of the actual working tree.
+
 ## Boundaries
 
 - The native provider checks both effective origin directions and rejects multiple URLs. Delivery still enforces the pinned repository. Git status includes untracked files and submodules. The checkout is inspected through gix with replacement objects disabled.
 - JJ identity reads compare the working tree under a lock with the recorded commit. They reject stale or unsnapshotted edits, skipped paths and new files larger than 1 MiB. Record edits through your normal JJ workflow first. The compare may write blobs and trees into the store for observed files without committing a new working-copy identity. The provider uses jj-lib defaults with an empty base ignore stack; on-disk repository `.gitignore` files still apply while walking. It does not reproduce every user configuration, global ignore rule or colocated Git import.
 - JJ workspace creation checks out a new child of @ outside the checkout. Release forgets the lease and retains files. Creation involves multiple transactions. A failure after initialization can leave a workspace for manual inspection. No automatic replay occurs.
-- Other JJ operations, standalone Git display reads and verification commands still require OMP, another provider or enabled fallback. Native calls already underway cannot be interrupted. Only enable native code for trusted installations.
+- JJ status and diff, standalone Git display reads and verification commands still require OMP, another provider or enabled fallback. Native calls already underway cannot be interrupted. Only enable native code for trusted installations.
