@@ -1,0 +1,22 @@
+[package]
+name = "delivery-native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jj-lib = "=0.48.0"
+# Pin to the same gix major.minor.patch jj-lib 0.48 exposes via GitBackend::git_repo().
+gix = { version = "=0.90.0", default-features = false, features = ["status", "sha1", "sha256"] }
+napi = { version="3",default-features=false,features=["napi8","async"] }
+napi-derive = "3"
+anyhow = "1"
+tokio = { version="1",features=["rt"] }
+
+[profile.dev]
+debug = 0
+incremental = false

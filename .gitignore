@@ -2,3 +2,5 @@ node_modules/
 *.tgz
 .env
 coverage/
+/native/target/
+/native/*.node

@@ -22,14 +22,18 @@ export function provider(config, overrides) {
   };
 }
 export default function extension(omp) {
-  const config = settings();
-  const first = provider(config);
+  register(omp, settings());
+}
+export function register(omp, config, overrides) {
+  const first = provider(config, overrides);
   if (first.guard) omp.on("tool_call", first.guard);
   if (!first.guard && !config.actions?.length) return;
   let seen = false;
   omp.events.on("omp-fabric:provider:discover:v1", (event) => {
     if (event.version !== 1) return;
-    event.register(seen ? provider(config) : first, { overwrite: seen });
+    event.register(seen ? provider(config, overrides) : first, {
+      overwrite: seen,
+    });
     seen = true;
   });
 }

@@ -1,0 +1,49 @@
+# Optional native providers
+
+Build from a trusted Delivery checkout. The standard npm packages and entry points do not depend on Rust. This opt-in module uses Node-API, gix 0.90 and jj-lib 0.48. It has been exercised on Linux with Node 24, Bun 1.4.5 and Rust 1.100.1. No prebuilt binaries are distributed.
+
+```sh
+npm ci --offline --ignore-scripts
+node native/build.mjs
+node native/test.mjs
+```
+
+The first build needs access to the pinned Cargo dependencies. The tests require Git and JJ 0.48 for fixture setup and independent comparisons. They remove the executable search path for provider calls. To check the host integration with a clean Fabric checkout and its installed dependencies, run `bun scripts/host-test.js /absolute/path/to/fabric --native`.
+
+## Use
+
+Load either `native/omp.js` or `native/fabric.js` by absolute path in place of its standard extension. Keep the trusted config outside the target checkout. For example, set `OMP_DELIVERY_CONFIG` to a file containing
+
+```json
+{"vcs":"git","actions":["snapshot","origin"],"cliFallback":false}
+```
+
+The Bun entries keep OMP's existing Git root, HEAD, tree, status and diff reads. The native module adds strict status and origin checks. For Node pipelines use the same providers with core. The standalone Git adapter supplies root, HEAD and tree when running on Node. On Bun without OMP bindings supply `{ git: { sdk: standaloneGit } }` explicitly.
+
+```js
+import { delivery } from "omp-delivery-core";
+import { workspace } from "omp-delivery-jj";
+import { providers, jj } from "./native/index.js";
+
+const app = delivery({ vcs: "jj", actions: ["snapshot"], cliFallback: false }, { providers });
+const ctx = { cwd: process.cwd() };
+try {
+  const identity = await app.invoke("snapshot", {}, ctx);
+  console.log(identity.revision);
+} finally {
+  await app.close();
+}
+const lease = await workspace(ctx, "/absolute/external/parent", { sdk: jj, cliFallback: false });
+try {
+  console.log(lease.cwd);
+} finally {
+  await lease.release();
+}
+```
+
+## Boundaries
+
+- The native provider checks both effective origin directions and rejects multiple URLs. Delivery still enforces the pinned repository. Git status includes untracked files and submodules. The checkout is inspected through gix with replacement objects disabled.
+- JJ identity reads compare the working tree under a lock with the recorded commit. They reject stale or unsnapshotted edits, skipped paths and new files larger than 1 MiB. Record edits through your normal JJ workflow first. The compare may write blobs and trees into the store for observed files without committing a new working-copy identity. The provider uses jj-lib defaults with an empty base ignore stack; on-disk repository `.gitignore` files still apply while walking. It does not reproduce every user configuration, global ignore rule or colocated Git import.
+- JJ workspace creation checks out a new child of @ outside the checkout. Release forgets the lease and retains files. Creation involves multiple transactions. A failure after initialization can leave a workspace for manual inspection. No automatic replay occurs.
+- Other JJ operations, standalone Git display reads and verification commands still require OMP, another provider or enabled fallback. Native calls already underway cannot be interrupted. Only enable native code for trusted installations.
