@@ -18,6 +18,8 @@ Load either `native/omp.js` or `native/fabric.js` by absolute path in place of i
 {"vcs":"git","actions":["snapshot","origin"],"cliFallback":false}
 ```
 
+The extension entry points use the workspace dependencies installed above. For a separate pipeline, `native/index.js` only needs its adjacent `delivery.node` binary. Pass its plain provider objects to the pipeline’s own Delivery core from this revision. Copying these objects does not trigger host discovery. Core resolves OMP lazily on the first relevant operation and caches the bindings. Set `OMP_DELIVERY_HOST_ROOT` before that operation if necessary.
+
 The Bun entries keep OMP's existing Git root, HEAD, tree, status and diff reads. The native module adds strict status and origin checks. For Node pipelines use the same providers with core. On Node and on Bun without resolvable OMP bindings, the providers automatically use gix for root, HEAD and tree. A misconfigured explicit OMP installation or failed native operation still raises an error.
 
 ```js

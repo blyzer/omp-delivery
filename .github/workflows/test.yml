@@ -5,8 +5,6 @@ on:
   pull_request:
 permissions:
   contents: read
-env:
-  RUSTUP_TOOLCHAIN: "1.100.1"
 jobs:
   test:
     strategy:
@@ -68,7 +66,10 @@ jobs:
         working-directory: fabric-host
       - run: bun scripts/host-test.js fabric-host
       - uses: ./.github/actions/build-native
-      - name: Exercise standalone Bun without OMP bindings
-        run: |
-          bun -e 'import {providers, standaloneGit} from "./native/index.js"; import assert from "node:assert/strict"; assert.equal(providers.git.sdk, standaloneGit)'
+        with:
+          save-cache: 'false'
+      - run: bun native/test-selection.mjs
+      - run: bun native/test-selection.mjs
+        env:
+          OMP_DELIVERY_HOST_ROOT: ${{ github.workspace }}/fabric-host
       - run: bun scripts/host-test.js fabric-host --native

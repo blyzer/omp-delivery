@@ -1,20 +1,38 @@
 name: Build Delivery native providers
 description: Restore Rust dependencies and build the locked native module on Linux
+inputs:
+  toolchain:
+    description: Rust toolchain used only by this build
+    default: '1.100.1'
+  save-cache:
+    description: Allow one job to populate the shared dependency cache
+    default: 'true'
+  cache-paths:
+    description: Cargo dependencies shared between Linux jobs
+    default: |
+      ~/.cargo/registry/index
+      ~/.cargo/registry/cache
+      native/target/release/build
+      native/target/release/deps
+      native/target/release/.fingerprint
+      !native/target/release/deps/*delivery_native*
+      !native/target/release/.fingerprint/delivery-native-*
 runs:
   using: composite
   steps:
-    - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+    - id: dependencies
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
-        key: delivery-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml') }}
-        path: |
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-          native/target/release/build
-          native/target/release/deps
-          native/target/release/.fingerprint
-          !native/target/release/deps/*delivery_native*
-          !native/target/release/.fingerprint/delivery-native-*
+        key: delivery-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.toolchain }}-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml') }}
+        path: ${{ inputs.cache-paths }}
     - shell: bash
+      env:
+        RUSTUP_TOOLCHAIN: ${{ inputs.toolchain }}
       run: |
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         node native/build.mjs
+    - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      if: inputs.save-cache == 'true' && steps.dependencies.outputs.cache-hit != 'true'
+      with:
+        key: ${{ steps.dependencies.outputs.cache-primary-key }}
+        path: ${{ inputs.cache-paths }}

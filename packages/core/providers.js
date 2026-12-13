@@ -27,11 +27,11 @@ export function bindMcp(client, tools, operations, label) {
   return provider;
 }
 
-export function selectProvider(options, label) {
+export function selectProvider(options, label, standalone) {
   const { sdk, mcp, cliFallback = true } = options;
   return (op, ctx, fallback, extra = {}) => {
     ctx.signal?.throwIfAborted();
-    for (const provider of [sdk, mcp]) {
+    for (const provider of [sdk, mcp, standalone]) {
       if (provider?.[op])
         return provider[op]({ cwd: ctx.cwd, signal: ctx.signal, ...extra });
     }

@@ -11,7 +11,7 @@ import {
 import { Runtime } from "./runtime.js";
 export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
-export { nativeRepo, remotes, hasNativeVcs } from "./vcs.js";
+export { nativeRepo, remotes } from "./vcs.js";
 export { run, api } from "./io.js";
 
 const hosts = {
@@ -68,7 +68,8 @@ function validateOverrides(overrides) {
         );
         for (const [kind, provider] of Object.entries(config)) {
           check(
-            ["sdk", "mcp"].includes(kind) &&
+            (["sdk", "mcp"].includes(kind) ||
+              (id === "git" && kind === "standalone")) &&
               (provider === undefined || object(provider)),
             "Invalid provider type " + kind,
           );
@@ -146,8 +147,8 @@ export function delivery(options, overrides = {}) {
       id === "git"
         ? await import("./git.js")
         : await import("omp-delivery-" + id);
-    const { sdk, mcp } = overrides.providers?.[id] ?? {};
-    return adapter.create({ ...c, sdk, mcp });
+    const { sdk, mcp, standalone } = overrides.providers?.[id] ?? {};
+    return adapter.create({ ...c, sdk, mcp, standalone });
   };
   const setup = Promise.all(
     [

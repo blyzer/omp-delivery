@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { delivery } from "omp-delivery-core";
 import { workspace } from "omp-delivery-jj";
-import { standaloneGit, jj, providers } from "./index.js";
+import { standaloneGit, jj, providers as automatic } from "./index.js";
 
 const parent = mkdtempSync(join(tmpdir(), "delivery-native-"));
 const env = { ...process.env };
@@ -19,7 +19,8 @@ const command = (cwd, cmd, ...args) =>
   execFileSync(cmd, args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
 const url = "https://github.com/fork/project.git";
 
-const app = (vcs, root) =>
+const standalone = { git: { sdk: standaloneGit }, jj: { sdk: jj } };
+const app = (vcs, root, providers = standalone) =>
   delivery(
     {
       root,
@@ -73,6 +74,12 @@ try {
   const read = () => gitApp.invoke("snapshot", {}, { cwd });
   const target = () => gitApp.invoke("target", {}, { cwd });
   const base = await read();
+  const auto = app("git", cwd, automatic);
+  try {
+    assert.deepEqual(await auto.invoke("snapshot", {}, { cwd }), base);
+  } finally {
+    await auto.close();
+  }
   assert.equal(base.clean, true);
   assert.equal(base.tree, git("rev-parse", "HEAD^{tree}"));
   assert.equal((await target()).repository, "github.com/fork/project");

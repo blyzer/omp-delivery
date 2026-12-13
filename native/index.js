@@ -1,5 +1,4 @@
 // Explicit host import only. Never search the checkout being inspected for code.
-import { hasNativeVcs } from "omp-delivery-core";
 import { createRequire } from "node:module";
 const native = createRequire(import.meta.url)("./delivery.node");
 const deliveryName =
@@ -31,10 +30,6 @@ export const standaloneGit = {
   tree: ({ cwd, revision }) => native.gitTree(cwd, revision),
 };
 export const providers = {
-  git: {
-    get sdk() {
-      return hasNativeVcs() ? git : standaloneGit;
-    },
-  },
+  git: { sdk: git, standalone: standaloneGit },
   jj: { sdk: jj },
 };

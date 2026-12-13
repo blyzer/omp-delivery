@@ -15,7 +15,8 @@ export function fromMcp(client, tools) {
   );
 }
 export function create(options = {}) {
-  const read = selectProvider(options, "Git");
+  // Only explicit overrides preempt OMP. Standalone reads fill missing methods.
+  const read = selectProvider(options, "Git", options.standalone);
   const supplied = (op) => options.sdk?.[op] || options.mcp?.[op];
   return {
     async snapshot(_, ctx) {
