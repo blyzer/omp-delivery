@@ -1,6 +1,6 @@
 # Optional native providers
 
-Build from a trusted Delivery checkout. The standard npm packages and entry points do not depend on Rust. This opt-in module uses Node-API, gix 0.90 and jj-lib 0.48. It has been exercised on Linux with Node 24, Bun 1.4.5 and Rust 1.100.1. No prebuilt binaries are distributed.
+Build from a trusted Delivery checkout. The standard npm packages and entry points do not depend on Rust. This opt-in module uses Node-API, gix 0.90 and jj-lib 0.48. CI builds the native module on Linux, Windows and macOS with Rust 1.100.1. Each platform runs the Git and JJ fixtures under Node 24 and checks provider selection with Node and Bun 1.4.5. The OMP and Fabric host integration runs on Linux. No prebuilt binaries are distributed.
 
 ```sh
 npm ci --offline --ignore-scripts
@@ -18,7 +18,9 @@ Load either `native/omp.js` or `native/fabric.js` by absolute path in place of i
 {"vcs":"git","actions":["snapshot","origin"],"cliFallback":false}
 ```
 
-The Bun entries keep OMP's existing Git root, HEAD, tree, status and diff reads. The native module adds strict status and origin checks. For Node pipelines use the same providers with core. The standalone Git adapter supplies root, HEAD and tree when running on Node. On Bun without OMP bindings supply `{ git: { sdk: standaloneGit } }` explicitly.
+The extension entry points use the workspace dependencies installed above. For a separate pipeline, `native/index.js` only needs its adjacent `delivery.node` binary. Pass its plain provider objects to the pipeline’s own Delivery core from this revision. Copying these objects does not trigger host discovery. Core resolves OMP lazily on the first relevant operation and caches the bindings. Set `OMP_DELIVERY_HOST_ROOT` before that operation if necessary.
+
+The Bun entries keep OMP's existing Git root, HEAD, tree, status and diff reads. The native module adds strict status and origin checks. For Node pipelines use the same providers with core. On Node and on Bun without resolvable OMP bindings, the providers automatically use gix for root, HEAD and tree. A misconfigured explicit OMP installation or failed native operation still raises an error.
 
 ```js
 import { delivery } from "omp-delivery-core";

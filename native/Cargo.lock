@@ -321,6 +321,7 @@ dependencies = [
  "gix",
  "jj-lib",
  "napi",
+ "napi-build",
  "napi-derive",
  "tokio",
 ]

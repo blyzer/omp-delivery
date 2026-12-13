@@ -22,7 +22,7 @@ export const jj = {
     return native.jjForget(cwd, name);
   },
 };
-// OMP supplies these reads under Bun. Standalone Node needs the gix versions.
+// Preserve OMP reads when available, including in a separate host installation.
 export const standaloneGit = {
   ...git,
   root: ({ cwd }) => native.gitRoot(cwd),
@@ -30,6 +30,6 @@ export const standaloneGit = {
   tree: ({ cwd, revision }) => native.gitTree(cwd, revision),
 };
 export const providers = {
-  git: { sdk: process.versions.bun ? git : standaloneGit },
+  git: { sdk: git, standalone: standaloneGit },
   jj: { sdk: jj },
 };

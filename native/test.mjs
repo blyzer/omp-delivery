@@ -11,15 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { delivery } from "omp-delivery-core";
 import { workspace } from "omp-delivery-jj";
-import { standaloneGit, jj } from "./index.js";
+import { standaloneGit, jj, providers as automatic } from "./index.js";
 
 const parent = mkdtempSync(join(tmpdir(), "delivery-native-"));
 const env = { ...process.env };
 const command = (cwd, cmd, ...args) =>
   execFileSync(cmd, args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
 const url = "https://github.com/fork/project.git";
-const providers = { git: { sdk: standaloneGit }, jj: { sdk: jj } };
-const app = (vcs, root) =>
+
+const standalone = { git: { sdk: standaloneGit }, jj: { sdk: jj } };
+const app = (vcs, root, providers = standalone) =>
   delivery(
     {
       root,
@@ -73,6 +74,12 @@ try {
   const read = () => gitApp.invoke("snapshot", {}, { cwd });
   const target = () => gitApp.invoke("target", {}, { cwd });
   const base = await read();
+  const auto = app("git", cwd, automatic);
+  try {
+    assert.deepEqual(await auto.invoke("snapshot", {}, { cwd }), base);
+  } finally {
+    await auto.close();
+  }
   assert.equal(base.clean, true);
   assert.equal(base.tree, git("rev-parse", "HEAD^{tree}"));
   assert.equal((await target()).repository, "github.com/fork/project");
@@ -148,7 +155,7 @@ try {
       /Expected external workspace path/,
     );
     const link = join(parent, mode.slice(2) + "-link");
-    symlinkSync(cwd, link);
+    symlinkSync(cwd, link, process.platform === "win32" ? "junction" : "dir");
     await assert.rejects(
       () =>
         jj.add({
@@ -208,7 +215,11 @@ try {
     // Rewriting the parent rebases the child without updating its files.
     const runJJ = (...args) => command(cwd, "jj", ...args);
     writeFileSync(join(cwd, "example"), "rewritten parent");
-    runJJ("log");
+    const idAt = (rev) =>
+      runJJ("log", "-r", rev, "--no-graph", "-T", "commit_id");
+    const rewritten = idAt("@");
+    assert.notEqual(rewritten, state.revision);
+    assert.equal(idAt("parents(" + lease.name + "@)"), rewritten);
     await assert.rejects(jj.snapshot({ cwd: lease.cwd }), /Stale JJ workspace/);
     await Promise.all([lease.release(), lease.release()]);
     const operation = () =>
@@ -228,6 +239,10 @@ try {
     runJJ("new", "@-");
     writeFileSync(join(cwd, "example"), "right");
     runJJ("new", left, "@");
+    assert.equal(
+      runJJ("log", "-r", "@", "--no-graph", "-T", "conflict"),
+      "true",
+    );
     assert.equal((await snapshot()).clean, false);
     await assert.rejects(
       workspace({ cwd }, parent, { sdk: jj, cliFallback: false }),
@@ -240,5 +255,5 @@ try {
   );
 } finally {
   process.env.PATH = env.PATH;
-  rmSync(parent, { recursive: true, force: true });
+  rmSync(parent, { recursive: true, force: true, maxRetries: 5 });
 }
