@@ -54,7 +54,7 @@ The optional native provider returns structured arrays for four existing actions
 | `operations` | Up to 15 recent operation IDs, parent IDs, descriptions, and snapshot flags |
 | `stack` | The recorded working-copy commit and its ancestors across all parents, up to 20 generations including the starting commit. Includes revision, change ID, parents, first description line and conflict flag |
 
-These actions read recorded state. If the current workspace’s recorded checkout commit differs from the repository view, all four reject the read with `Stale JJ workspace`. Update that checkout before retrying. Unrelated operations that leave its commit unchanged are allowed. The workspace list describes the recorded revisions of other workspaces without inspecting their files. They do not snapshot pending edits or reconcile divergent operation heads. If multiple heads exist, resolve the divergence in JJ before inspecting again. Use `snapshot` for verification of the actual working tree.
+These actions read recorded state. If the current workspace’s recorded checkout commit differs from the repository view or its recorded operation has been garbage-collected, all four reject the read with `Stale JJ workspace`. Update that checkout before retrying. Unrelated operations that leave its commit unchanged are allowed. The workspace list describes the recorded revisions of other workspaces without inspecting their files. They do not snapshot pending edits or reconcile divergent operation heads. If multiple heads exist, resolve the divergence in JJ before inspecting again. Use `snapshot` for verification of the actual working tree.
 
 ## Boundaries
 

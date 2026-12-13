@@ -25,7 +25,13 @@ async fn recorded(
     // Read the checkout's recorded view without snapshotting or updating it.
     let checkout = ws.working_copy().operation_id();
     if checkout != head.id() {
-        let previous = loader.load_operation(checkout).await?;
+        // GC can remove the checkout's operation. Keep other store errors intact.
+        let previous = match loader.load_operation(checkout).await {
+            Err(jj_lib::op_store::OpStoreError::ObjectNotFound { .. }) => {
+                anyhow::bail!("Stale JJ workspace")
+            }
+            result => result?,
+        };
         let view = previous.view().await?;
         anyhow::ensure!(
             view.get_wc_commit_id(name) == Some(revision),

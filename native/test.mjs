@@ -5,6 +5,7 @@ import {
   writeFileSync,
   readFileSync,
   rmSync,
+  renameSync,
   symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -235,6 +236,9 @@ try {
     const workspaces = await inspect("workspaces");
     assert.equal(workspaces.find((w) => w.current).revision, state.revision);
     assert.equal(workspaces.find((w) => w.name === lease.name).current, false);
+    const operation = () =>
+      runJJ("op", "log", "--no-graph", "--limit", "1", "-T", "id");
+    const checkoutOp = operation();
     // Rewriting the parent rebases the child without updating its files.
     writeFileSync(join(cwd, "example"), "rewritten parent");
     const idAt = (rev) =>
@@ -244,20 +248,45 @@ try {
     assert.equal(idAt("parents(" + lease.name + "@)"), rewritten);
     await assert.rejects(jj.snapshot({ cwd: lease.cwd }), /Stale JJ workspace/);
     const child = app("jj", lease.cwd);
-    try {
+    const assertStale = async () => {
       for (const action of ["operations", "workspaces", "bookmarks", "stack"]) {
         await assert.rejects(
           child.invoke(action, {}, { cwd: lease.cwd }),
           /Stale JJ workspace/,
         );
       }
+    };
+    try {
+      await assertStale();
+      // Simulate GC in the temporary repo, preserving the current head.
+      assert.notEqual(checkoutOp, operation());
+      const record = join(
+        cwd,
+        ".jj",
+        "repo",
+        "op_store",
+        "operations",
+        checkoutOp,
+      );
+      const saved = join(parent, "saved-operation");
+      renameSync(record, saved);
+      try {
+        await assertStale();
+        // A corrupt object must still report a storage error.
+        writeFileSync(record, Buffer.from([0xff]));
+        await assert.rejects(
+          jj.stack({ cwd: lease.cwd }),
+          /Error when reading object/,
+        );
+      } finally {
+        rmSync(record, { force: true });
+        renameSync(saved, record);
+      }
     } finally {
       await child.close();
     }
     assert.equal(readFileSync(join(lease.cwd, "example"), "utf8"), "sample");
     await Promise.all([lease.release(), lease.release()]);
-    const operation = () =>
-      runJJ("op", "log", "--no-graph", "--limit", "1", "-T", "id");
     const releasedAt = operation();
     assert.ok(
       !(await inspect("workspaces")).some((w) => w.name === lease.name),
