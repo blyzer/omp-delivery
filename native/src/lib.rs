@@ -255,7 +255,10 @@ pub async fn jj_forget(cwd: String, name: String) -> napi::Result<bool> {
             let ws = load(&cwd)?;
             let repo = ws.load_at_head().await?;
             let name = WorkspaceName::new(delivery_workspace_name(&name)?);
-            ensure!(name != ws.workspace_name(), "Expected a delivery workspace");
+            ensure!(
+                name != ws.workspace_name(),
+                "Expected a delivery workspace"
+            );
             if repo.view().get_wc_commit_id(name).is_none() {
                 ws.repo_loader().workspace_store().forget(&[name])?;
                 return Ok(true);

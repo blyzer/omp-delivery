@@ -1,7 +1,7 @@
 // Inspect recorded JJ state without snapshotting the user's working files.
 use super::{blocking, load};
 use anyhow::Context;
-use futures::{StreamExt, TryStreamExt};
+use futures_util::{StreamExt, TryStreamExt};
 use jj_lib::{object_id::ObjectId, op_walk, repo::Repo, revset::ResolvedRevsetExpression};
 use napi_derive::napi;
 
@@ -15,7 +15,24 @@ async fn recorded(
     let [head] = heads.as_slice() else {
         anyhow::bail!("Expected a single JJ operation head")
     };
-    Ok(ws.load_at(head).await?)
+    let repo = ws.load_at(head).await?;
+    let name = ws.workspace_name();
+    let revision = repo
+        .view()
+        .get_wc_commit_id(name)
+        .context("Workspace has no working copy")?;
+    // Another workspace can advance the operation without changing our commit.
+    // Read the checkout's recorded view without snapshotting or updating it.
+    let checkout = ws.working_copy().operation_id();
+    if checkout != head.id() {
+        let previous = loader.load_operation(checkout).await?;
+        let view = previous.view().await?;
+        anyhow::ensure!(
+            view.get_wc_commit_id(name) == Some(revision),
+            "Stale JJ workspace"
+        );
+    }
+    Ok(repo)
 }
 
 #[napi(object)]

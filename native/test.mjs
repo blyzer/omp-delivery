@@ -243,6 +243,18 @@ try {
     assert.notEqual(rewritten, state.revision);
     assert.equal(idAt("parents(" + lease.name + "@)"), rewritten);
     await assert.rejects(jj.snapshot({ cwd: lease.cwd }), /Stale JJ workspace/);
+    const child = app("jj", lease.cwd);
+    try {
+      for (const action of ["operations", "workspaces", "bookmarks", "stack"]) {
+        await assert.rejects(
+          child.invoke(action, {}, { cwd: lease.cwd }),
+          /Stale JJ workspace/,
+        );
+      }
+    } finally {
+      await child.close();
+    }
+    assert.equal(readFileSync(join(lease.cwd, "example"), "utf8"), "sample");
     await Promise.all([lease.release(), lease.release()]);
     const operation = () =>
       runJJ("op", "log", "--no-graph", "--limit", "1", "-T", "id");
@@ -281,7 +293,19 @@ try {
     for (const parent of stack[0].parents)
       assert.ok(stack.some((row) => row.revision === parent));
     const operations = await inspect("operations");
-    assert.equal(operations.length, 15);
+    const recentIds = runJJ(
+      "op",
+      "log",
+      "--no-graph",
+      "--limit",
+      "15",
+      "-T",
+      'id ++ "\\n"',
+    ).split(/\r?\n/);
+    assert.deepEqual(
+      operations.map((row) => row.id),
+      recentIds,
+    );
     assert.equal(operations[0].id, operation());
     // Create two operation heads without letting a CLI read reconcile them.
     const fork = operation();

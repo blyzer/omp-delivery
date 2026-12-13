@@ -15,7 +15,7 @@ gix = { version = "=0.90.0", default-features = false, features = ["status", "sh
 napi = { version="3",default-features=false,features=["napi8","async"] }
 napi-derive = "3"
 anyhow = "1"
-futures = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 tokio = { version="1",features=["rt"] }
 
 [profile.dev]
