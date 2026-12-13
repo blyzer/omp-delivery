@@ -318,6 +318,7 @@ name = "delivery-native"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures-util",
  "gix",
  "jj-lib",
  "napi",

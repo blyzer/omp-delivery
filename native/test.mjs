@@ -5,6 +5,7 @@ import {
   writeFileSync,
   readFileSync,
   rmSync,
+  renameSync,
   symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,13 @@ const app = (vcs, root, providers = standalone) =>
       forge: "github",
       repo: "fork/project",
       cliFallback: false,
-      actions: ["target", "snapshot"],
+      actions: [
+        "target",
+        "snapshot",
+        ...(vcs === "jj"
+          ? ["bookmarks", "operations", "stack", "workspaces"]
+          : []),
+      ],
     },
     { providers },
   );
@@ -124,7 +131,10 @@ try {
       "-T",
       'commit_id ++ "|" ++ change_id',
     );
+    const runJJ = (...args) => command(cwd, "jj", ...args);
+    runJJ("bookmark", "create", "delivery-test", "-r", "@");
     const jjApp = app("jj", cwd);
+    const inspect = (action) => jjApp.invoke(action, {}, { cwd });
     const snapshot = () => jjApp.invoke("snapshot", {}, { cwd });
     const state = await snapshot();
     assert.equal(state.revision + "|" + state.changeId, ids);
@@ -137,6 +147,17 @@ try {
     assert.deepEqual(await snapshot(), state);
     const added = join(cwd, "new.txt");
     writeFileSync(added, "untracked");
+    await assert.rejects(snapshot, /unsnapshotted/);
+    assert.deepEqual(
+      (await inspect("bookmarks")).find((b) => b.name === "delivery-test"),
+      {
+        name: "delivery-test",
+        added: [state.revision],
+        removed: [],
+        conflict: false,
+      },
+    );
+    assert.equal((await inspect("stack"))[0].revision, state.revision);
     await assert.rejects(snapshot, /unsnapshotted/);
     writeFileSync(added, Buffer.alloc(1024 * 1024 + 1));
     await assert.rejects(snapshot, /JJ skipped working files/);
@@ -212,8 +233,13 @@ try {
       state.revision,
     );
     assert.ok(command(cwd, "jj", "workspace", "list").includes(lease.name));
+    const workspaces = await inspect("workspaces");
+    assert.equal(workspaces.find((w) => w.current).revision, state.revision);
+    assert.equal(workspaces.find((w) => w.name === lease.name).current, false);
+    const operation = () =>
+      runJJ("op", "log", "--no-graph", "--limit", "1", "-T", "id");
+    const checkoutOp = operation();
     // Rewriting the parent rebases the child without updating its files.
-    const runJJ = (...args) => command(cwd, "jj", ...args);
     writeFileSync(join(cwd, "example"), "rewritten parent");
     const idAt = (rev) =>
       runJJ("log", "-r", rev, "--no-graph", "-T", "commit_id");
@@ -221,10 +247,52 @@ try {
     assert.notEqual(rewritten, state.revision);
     assert.equal(idAt("parents(" + lease.name + "@)"), rewritten);
     await assert.rejects(jj.snapshot({ cwd: lease.cwd }), /Stale JJ workspace/);
+    const child = app("jj", lease.cwd);
+    const assertStale = async () => {
+      for (const action of ["operations", "workspaces", "bookmarks", "stack"]) {
+        await assert.rejects(
+          child.invoke(action, {}, { cwd: lease.cwd }),
+          /Stale JJ workspace/,
+        );
+      }
+    };
+    try {
+      await assertStale();
+      // Simulate GC in the temporary repo, preserving the current head.
+      assert.notEqual(checkoutOp, operation());
+      const record = join(
+        cwd,
+        ".jj",
+        "repo",
+        "op_store",
+        "operations",
+        checkoutOp,
+      );
+      const saved = join(parent, "saved-operation");
+      renameSync(record, saved);
+      try {
+        await assertStale();
+        // A corrupt object must still report a storage error.
+        writeFileSync(record, Buffer.from([0xff]));
+        await assert.rejects(jj.stack({ cwd: lease.cwd }), (error) => {
+          assert.doesNotMatch(error.message, /Stale JJ workspace/);
+          assert.ok(error.message.includes(checkoutOp), error.message);
+          return true;
+        });
+      } finally {
+        rmSync(record, { force: true });
+        renameSync(saved, record);
+      }
+    } finally {
+      await child.close();
+    }
+    assert.equal(readFileSync(join(lease.cwd, "example"), "utf8"), "sample");
     await Promise.all([lease.release(), lease.release()]);
-    const operation = () =>
-      runJJ("op", "log", "--no-graph", "--limit", "1", "-T", "id");
     const releasedAt = operation();
+    assert.ok(
+      !(await inspect("workspaces")).some((w) => w.name === lease.name),
+    );
+    assert.equal((await inspect("operations"))[0].id, releasedAt);
     // Bypass the lease's cached release promise to exercise native idempotence.
     await jj.forget({ cwd, name: lease.name });
     assert.equal(operation(), releasedAt);
@@ -248,6 +316,34 @@ try {
       workspace({ cwd }, parent, { sdk: jj, cliFallback: false }),
       /Cannot lease a conflicting working copy/,
     );
+    const stack = await inspect("stack");
+    assert.equal(stack[0].conflict, true);
+    assert.equal(stack[0].parents.length, 2);
+    assert.ok(stack[0].parents.includes(left));
+    for (const parent of stack[0].parents)
+      assert.ok(stack.some((row) => row.revision === parent));
+    const operations = await inspect("operations");
+    const recentIds = runJJ(
+      "op",
+      "log",
+      "--no-graph",
+      "--limit",
+      "15",
+      "-T",
+      'id ++ "\\n"',
+    ).split(/\r?\n/);
+    assert.deepEqual(
+      operations.map((row) => row.id),
+      recentIds,
+    );
+    assert.equal(operations[0].id, operation());
+    // Create two operation heads without letting a CLI read reconcile them.
+    const fork = operation();
+    runJJ("bookmark", "create", "first-head", "-r", "@");
+    runJJ("--at-op", fork, "bookmark", "create", "second-head", "-r", "@");
+    for (const action of ["operations", "workspaces", "bookmarks", "stack"]) {
+      await assert.rejects(inspect(action), /single JJ operation head/);
+    }
     await jjApp.close();
   }
   console.log(

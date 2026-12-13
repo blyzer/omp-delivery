@@ -1,3 +1,5 @@
+mod inspection;
+
 use anyhow::{Context, Result, ensure};
 use jj_lib::{
     config::StackedConfig,
