@@ -11,7 +11,7 @@ import {
 import { Runtime } from "./runtime.js";
 export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
-export { nativeRepo, remotes } from "./vcs.js";
+export { nativeRepo, remotes, hasNativeVcs } from "./vcs.js";
 export { run, api } from "./io.js";
 
 const hosts = {

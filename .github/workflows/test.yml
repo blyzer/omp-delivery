@@ -5,6 +5,8 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
 jobs:
   test:
     strategy:
@@ -44,13 +46,10 @@ jobs:
         env:
           DELIVERY_REQUIRE_JJ: '1'
       - run: npm run test:packages
-      - name: Build and test the optional native providers
+      - uses: ./.github/actions/build-native
         if: runner.os == 'Linux'
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          export RUSTUP_TOOLCHAIN=1.100.1
-          node native/build.mjs
-          node native/test.mjs
+      - run: node native/test.mjs
+        if: runner.os == 'Linux'
   host:
     runs-on: ubuntu-latest
     steps:
@@ -68,9 +67,8 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: fabric-host
       - run: bun scripts/host-test.js fabric-host
-      - name: Build and host-test the optional native providers
+      - uses: ./.github/actions/build-native
+      - name: Exercise standalone Bun without OMP bindings
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          export RUSTUP_TOOLCHAIN=1.100.1
-          node native/build.mjs
-          bun scripts/host-test.js fabric-host --native
+          bun -e 'import {providers, standaloneGit} from "./native/index.js"; import assert from "node:assert/strict"; assert.equal(providers.git.sdk, standaloneGit)'
+      - run: bun scripts/host-test.js fabric-host --native

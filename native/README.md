@@ -18,7 +18,7 @@ Load either `native/omp.js` or `native/fabric.js` by absolute path in place of i
 {"vcs":"git","actions":["snapshot","origin"],"cliFallback":false}
 ```
 
-The Bun entries keep OMP's existing Git root, HEAD, tree, status and diff reads. The native module adds strict status and origin checks. For Node pipelines use the same providers with core. The standalone Git adapter supplies root, HEAD and tree when running on Node. On Bun without OMP bindings supply `{ git: { sdk: standaloneGit } }` explicitly.
+The Bun entries keep OMP's existing Git root, HEAD, tree, status and diff reads. The native module adds strict status and origin checks. For Node pipelines use the same providers with core. On Node and on Bun without resolvable OMP bindings, the providers automatically use gix for root, HEAD and tree. A misconfigured explicit OMP installation or failed native operation still raises an error.
 
 ```js
 import { delivery } from "omp-delivery-core";

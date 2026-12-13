@@ -1,4 +1,5 @@
 // Explicit host import only. Never search the checkout being inspected for code.
+import { hasNativeVcs } from "omp-delivery-core";
 import { createRequire } from "node:module";
 const native = createRequire(import.meta.url)("./delivery.node");
 const deliveryName =
@@ -22,7 +23,7 @@ export const jj = {
     return native.jjForget(cwd, name);
   },
 };
-// OMP supplies these reads under Bun. Standalone Node needs the gix versions.
+// Preserve OMP reads when available, including in a separate host installation.
 export const standaloneGit = {
   ...git,
   root: ({ cwd }) => native.gitRoot(cwd),
@@ -30,6 +31,10 @@ export const standaloneGit = {
   tree: ({ cwd, revision }) => native.gitTree(cwd, revision),
 };
 export const providers = {
-  git: { sdk: process.versions.bun ? git : standaloneGit },
+  git: {
+    get sdk() {
+      return hasNativeVcs() ? git : standaloneGit;
+    },
+  },
   jj: { sdk: jj },
 };

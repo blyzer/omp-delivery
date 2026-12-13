@@ -24,7 +24,7 @@ function hostRoot() {
   }
 }
 
-async function discover() {
+function resolveBindings() {
   // The OMP native module imports Bun APIs. Plain Node uses the CLI adapter.
   if (!process.versions.bun) return null;
   const root = hostRoot();
@@ -44,13 +44,22 @@ async function discover() {
       continue;
     }
     // A broken installation or failing operation is not a missing capability.
-    return import(pathToFileURL(path).href);
+    return pathToFileURL(path).href;
   }
   check(
     !process.env.OMP_DELIVERY_HOST_ROOT,
     "Configured OMP install lacks native VCS bindings",
   );
   return null;
+}
+
+export function hasNativeVcs() {
+  return resolveBindings() !== null;
+}
+
+async function discover() {
+  const url = resolveBindings();
+  return url ? import(url) : null;
 }
 
 let bindings;

@@ -11,14 +11,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { delivery } from "omp-delivery-core";
 import { workspace } from "omp-delivery-jj";
-import { standaloneGit, jj } from "./index.js";
+import { standaloneGit, jj, providers } from "./index.js";
 
 const parent = mkdtempSync(join(tmpdir(), "delivery-native-"));
 const env = { ...process.env };
 const command = (cwd, cmd, ...args) =>
   execFileSync(cmd, args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
 const url = "https://github.com/fork/project.git";
-const providers = { git: { sdk: standaloneGit }, jj: { sdk: jj } };
+
 const app = (vcs, root) =>
   delivery(
     {
@@ -208,7 +208,11 @@ try {
     // Rewriting the parent rebases the child without updating its files.
     const runJJ = (...args) => command(cwd, "jj", ...args);
     writeFileSync(join(cwd, "example"), "rewritten parent");
-    runJJ("log");
+    const idAt = (rev) =>
+      runJJ("log", "-r", rev, "--no-graph", "-T", "commit_id");
+    const rewritten = idAt("@");
+    assert.notEqual(rewritten, state.revision);
+    assert.equal(idAt("parents(" + lease.name + "@)"), rewritten);
     await assert.rejects(jj.snapshot({ cwd: lease.cwd }), /Stale JJ workspace/);
     await Promise.all([lease.release(), lease.release()]);
     const operation = () =>
@@ -228,6 +232,10 @@ try {
     runJJ("new", "@-");
     writeFileSync(join(cwd, "example"), "right");
     runJJ("new", left, "@");
+    assert.equal(
+      runJJ("log", "-r", "@", "--no-graph", "-T", "conflict"),
+      "true",
+    );
     assert.equal((await snapshot()).clean, false);
     await assert.rejects(
       workspace({ cwd }, parent, { sdk: jj, cliFallback: false }),

@@ -9,6 +9,12 @@ const native = process.argv.includes("--native");
 process.env.OMP_DELIVERY_HOST_ROOT = "invalid-relative-root";
 const { nativeRepo } = await import("omp-delivery-core");
 await assert.rejects(nativeRepo(dir, "git"), /absolute OMP install/);
+if (native) {
+  const { providers, git } = await import("../native/index.js");
+  assert.throws(() => providers.git.sdk, /absolute OMP install/);
+  process.env.OMP_DELIVERY_HOST_ROOT = dir;
+  assert.equal(providers.git.sdk, git);
+}
 process.env.OMP_DELIVERY_HOST_ROOT = dir;
 assert.equal((await nativeRepo(dir, "git")).kind(), "git");
 execFileSync(
