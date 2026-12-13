@@ -1,0 +1,101 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { delivery } from "omp-delivery-core";
+import { provider } from "omp-delivery-fabric";
+
+const cwd = process.cwd();
+const unused = () => assert.fail("discovery invoked an operation");
+const pinned = {
+  root: cwd,
+  forge: "github",
+  host: "forge.example.org",
+  repo: "owner/repo",
+  cliFallback: false,
+};
+
+test("Fabric reports implicit dependencies without invoking providers", async () => {
+  const app = provider(
+    { ...pinned, actions: ["readiness", "verify"] },
+    {
+      providers: {
+        git: {
+          sdk: { root: unused, strictStatus: unused },
+          mcp: { root: unused, origin: unused },
+          standalone: { head: unused },
+        },
+        github: { mcp: { pull: unused } },
+      },
+      checkRunner: unused,
+    },
+  );
+  assert.deepEqual(await app.capabilities({ cwd }), {
+    git: {
+      root: "sdk",
+      head: "standalone",
+      tree: "missing",
+      strictStatus: "sdk",
+      origin: "mcp",
+    },
+    github: { pull: "mcp" },
+    verify: "runner",
+  });
+  assert.deepEqual(
+    (await app.list()).map((d) => d.name),
+    ["readiness", "verify"],
+  );
+  await assert.rejects(app.capabilities({ cwd: ".." }), /pinned/);
+  await app.close();
+});
+
+test("GitHub discovery reports credential policy without leaking secrets", async (t) => {
+  const tokenEnv = "DELIVERY_TEST_DISCOVERY_TOKEN";
+  const app = delivery(
+    { ...pinned, tokenEnv, actions: ["pull", "rules"] },
+    {
+      git: unused,
+      providers: { github: { sdk: { rules: unused }, mcp: { pull: unused } } },
+    },
+  );
+  t.after(() => app.close());
+  const previous = process.env[tokenEnv];
+  try {
+    delete process.env[tokenEnv];
+    assert.equal(
+      (await app.capabilities({ cwd })).github.pull,
+      "missing-token",
+    );
+    process.env[tokenEnv] = "private";
+    assert.deepEqual(await app.capabilities({ cwd }), {
+      git: { origin: "override" },
+      github: { pull: "https", rules: "sdk" },
+    });
+  } finally {
+    if (previous === undefined) delete process.env[tokenEnv];
+    else process.env[tokenEnv] = previous;
+  }
+});
+
+test("JJ routes include root only for CLI snapshots and respect jjCli", async () => {
+  for (const jjCli of [true, false]) {
+    const app = delivery(
+      { vcs: "jj", actions: ["snapshot", "stack"], jjCli },
+      { providers: { jj: { sdk: { root: unused }, mcp: { stack: unused } } } },
+    );
+    assert.deepEqual(await app.capabilities({ cwd }), {
+      jj: jjCli
+        ? { snapshot: "cli", root: "sdk", stack: "mcp" }
+        : { snapshot: "missing", stack: "mcp" },
+    });
+    await app.close();
+  }
+});
+
+test("no actions probe nothing and cancellation is respected", async () => {
+  const app = delivery({});
+  assert.deepEqual(await app.capabilities({ cwd }), {});
+  await assert.rejects(
+    app.capabilities({ cwd, signal: AbortSignal.abort() }),
+    /abort/i,
+  );
+  await app.close();
+});

@@ -14,7 +14,9 @@ if (!dir) {
   try {
     for (const file of ["index.js", "delivery.node"])
       copyFileSync(new URL(file, import.meta.url), join(temp, file));
-    execFileSync(process.execPath, [process.argv[1], temp], { stdio: "inherit" });
+    execFileSync(process.execPath, [process.argv[1], temp], {
+      stdio: "inherit",
+    });
   } finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
   }
@@ -26,12 +28,19 @@ if (!dir) {
     pathToFileURL(join(dir, "index.js")).href
   );
   const git = { ...providers.git };
-  const snapshot = async () => {
+  const snapshot = async (expected) => {
     const app = delivery(
       { actions: ["snapshot"], cliFallback: false },
       { providers: { git } },
     );
     try {
+      const routes = await app.capabilities({ cwd });
+      assert.deepEqual(routes.git, {
+        root: expected,
+        head: expected,
+        tree: expected,
+        strictStatus: "sdk",
+      });
       return await app.invoke("snapshot", {}, { cwd });
     } finally {
       await app.close();
@@ -41,7 +50,10 @@ if (!dir) {
   if (process.versions.bun) {
     await assert.rejects(snapshot, /absolute OMP install/);
   } else {
-    assert.equal((await snapshot()).revision, await standaloneGit.head({ cwd }));
+    assert.equal(
+      (await snapshot("standalone")).revision,
+      await standaloneGit.head({ cwd }),
+    );
   }
   if (original === undefined) delete process.env.OMP_DELIVERY_HOST_ROOT;
   else process.env.OMP_DELIVERY_HOST_ROOT = original;
@@ -56,6 +68,9 @@ if (!dir) {
       },
     ]),
   );
-  assert.equal((await snapshot()).revision, await standaloneGit.head({ cwd }));
+  assert.equal(
+    (await snapshot(host ? "omp" : "standalone")).revision,
+    await standaloneGit.head({ cwd }),
+  );
   assert.deepEqual(calls, host ? [] : ["root", "head", "tree"]);
 }

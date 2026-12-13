@@ -8,6 +8,7 @@ import {
   prSchema,
   positive,
 } from "omp-delivery-contracts";
+import { vcsRoutes } from "./discovery.js";
 import { Runtime } from "./runtime.js";
 export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
@@ -141,23 +142,55 @@ export function delivery(options, overrides = {}) {
         (a) => actions.has(a) || (a === "pull" && actions.has("readiness")),
       )
     : [];
+  const bindings = [
+    [c.vcs, vcsMethods],
+    [c.forge, forgeMethods],
+  ].filter(([, methods]) => methods.length);
+  const moduleFor = (id) =>
+    id === "git" ? import("./git.js") : import("omp-delivery-" + id);
+  function optionsFor(id) {
+    const { sdk, mcp, standalone } = overrides.providers?.[id] ?? {};
+    return { ...c, sdk, mcp, standalone };
+  }
   const load = (id) => async () => {
     if (overrides[id]) return overrides[id](c);
-    const adapter =
-      id === "git"
-        ? await import("./git.js")
-        : await import("omp-delivery-" + id);
-    const { sdk, mcp, standalone } = overrides.providers?.[id] ?? {};
-    return adapter.create({ ...c, sdk, mcp, standalone });
+    return (await moduleFor(id)).create(optionsFor(id));
   };
   const setup = Promise.all(
-    [
-      [c.vcs, vcsMethods],
-      [c.forge, forgeMethods],
-    ]
-      .filter(([, methods]) => methods.length)
-      .map(([id, methods]) => runtime.install(id, load(id), methods)),
+    bindings.map(([id, methods]) => runtime.install(id, load(id), methods)),
   );
+
+  async function capabilities(ctx) {
+    scope(ctx);
+    ctx.signal?.throwIfAborted();
+    const result = {};
+    for (const [id, methods] of bindings) {
+      if (overrides[id]) {
+        result[id] = Object.fromEntries(methods.map((op) => [op, "override"]));
+        continue;
+      }
+      const adapter = await moduleFor(id);
+      const options = optionsFor(id);
+      if (id === c.vcs) {
+        result[id] = await vcsRoutes(id, methods, options, ctx);
+      } else {
+        result[id] = Object.fromEntries(
+          methods.map((op) => [
+            op,
+            id === "github" ? adapter.githubRoute(options, op).route : "https",
+          ]),
+        );
+      }
+    }
+    if (actions.has("verify"))
+      result.verify = overrides.checkRunner
+        ? "runner"
+        : c.cliFallback === false
+          ? "missing"
+          : "cli";
+    ctx.signal?.throwIfAborted();
+    return result;
+  }
   const call = async (provider, action, args, ctx) => {
     await setup;
     return (await runtime.run([{ provider, action, args }], ctx))[0];
@@ -257,7 +290,13 @@ export function delivery(options, overrides = {}) {
         }
       }
     : null;
-  return { descriptors, invoke, guard, close: () => runtime.close() };
+  return {
+    descriptors,
+    capabilities,
+    invoke,
+    guard,
+    close: () => runtime.close(),
+  };
 }
 
 // Programmatic pipeline adapter. The host selects a whole configuration

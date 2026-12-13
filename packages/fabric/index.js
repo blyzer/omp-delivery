@@ -17,6 +17,7 @@ export function provider(config, overrides) {
         sessionId: ctx.extensionContext.sessionManager.getSessionId(),
       });
     },
+    capabilities: app.capabilities,
     close: app.close,
     guard: app.guard,
   };
