@@ -1,5 +1,5 @@
 name: Build Delivery native providers
-description: Restore Rust dependencies and build the locked native module on Linux
+description: Restore Rust dependencies and build the locked native module
 inputs:
   toolchain:
     description: Rust toolchain used only by this build
@@ -8,7 +8,7 @@ inputs:
     description: Allow one job to populate the shared dependency cache
     default: 'true'
   cache-paths:
-    description: Cargo dependencies shared between Linux jobs
+    description: Cargo dependencies shared between jobs on the same platform
     default: |
       ~/.cargo/registry/index
       ~/.cargo/registry/cache

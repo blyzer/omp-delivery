@@ -155,7 +155,7 @@ try {
       /Expected external workspace path/,
     );
     const link = join(parent, mode.slice(2) + "-link");
-    symlinkSync(cwd, link);
+    symlinkSync(cwd, link, process.platform === "win32" ? "junction" : "dir");
     await assert.rejects(
       () =>
         jj.add({
@@ -255,5 +255,5 @@ try {
   );
 } finally {
   process.env.PATH = env.PATH;
-  rmSync(parent, { recursive: true, force: true });
+  rmSync(parent, { recursive: true, force: true, maxRetries: 5 });
 }

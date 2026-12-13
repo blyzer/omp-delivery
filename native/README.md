@@ -1,6 +1,6 @@
 # Optional native providers
 
-Build from a trusted Delivery checkout. The standard npm packages and entry points do not depend on Rust. This opt-in module uses Node-API, gix 0.90 and jj-lib 0.48. It has been exercised on Linux with Node 24, Bun 1.4.5 and Rust 1.100.1. No prebuilt binaries are distributed.
+Build from a trusted Delivery checkout. The standard npm packages and entry points do not depend on Rust. This opt-in module uses Node-API, gix 0.90 and jj-lib 0.48. CI builds the native module on Linux, Windows and macOS with Rust 1.100.1. Each platform runs the Git and JJ fixtures under Node 24 and checks provider selection with Node and Bun 1.4.5. The OMP and Fabric host integration runs on Linux. No prebuilt binaries are distributed.
 
 ```sh
 npm ci --offline --ignore-scripts
