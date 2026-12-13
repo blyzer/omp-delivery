@@ -48,6 +48,8 @@ jobs:
         if: runner.os == 'Linux'
       - run: node native/test.mjs
         if: runner.os == 'Linux'
+      - run: node native/test-selection.mjs
+        if: runner.os == 'Linux'
   host:
     runs-on: ubuntu-latest
     steps:

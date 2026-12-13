@@ -28,7 +28,12 @@ try {
       await app.close();
     }
   };
-  await assert.rejects(snapshot, /absolute OMP install/);
+  // Only Bun discovers OMP. Node should use gix even with a bad host path.
+  if (process.versions.bun) {
+    await assert.rejects(snapshot, /absolute OMP install/);
+  } else {
+    assert.equal((await snapshot()).revision, await standaloneGit.head({ cwd }));
+  }
   if (original === undefined) delete process.env.OMP_DELIVERY_HOST_ROOT;
   else process.env.OMP_DELIVERY_HOST_ROOT = original;
   const host = await nativeRepo(cwd, "git");
