@@ -16,11 +16,14 @@ The format job runs `npm run format:check` (Prettier 3.8.1, fetched through npx)
 
 ## Current test suite
 
-`npm test` now runs 61 cases. Without jj on PATH, 3 JJ cases skip; CI sets `DELIVERY_REQUIRE_JJ=1` so they must run there. Since the initial build the suite added coverage for:
+At 31e0901, `npm test` runs 63 cases. Without jj on PATH, 3 JJ cases skip; CI sets `DELIVERY_REQUIRE_JJ=1` so they must run there. Since the initial build the suite added coverage for:
 
 - Per-operation route pins and disabled operations, and the capability report that names the route each operation would take.
 - Paginated review reads for GitHub, GitLab and Bitbucket, including the pinned-fork check before every page and the anonymous-read error hints for GitHub.
 - Bitbucket activity cursors, which stay inside the single `ctx` value and never cause Delivery to request the server's `next` link.
+- Bitbucket commit status paging: up to ten pages read by number, with a total mismatch, a repeated status key or too many pages reported as `unknown`.
+- The Azure DevOps `threads` action.
+- The GitLab merge request guard, including clustered `-R` flags, continued lines, wrapped calls and host-prefixed paths that it must refuse.
 - Native Git and JJ inspection and the prebuilt installer.
 
-Remote providers are still exercised with response fixtures, not live accounts. In particular, the Bitbucket `ctx` cursor has not been tried against a live workspace.
+Remote providers are still exercised with response fixtures, not live accounts. In particular, the Bitbucket `ctx` cursor and status paging, Azure threads and the GitLab guard's handling of real `glab` invocations have not been tried against live accounts.
