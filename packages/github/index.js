@@ -8,7 +8,12 @@ const query = `query($owner:String!, $name:String!, $pr:Int!){
  }}}}}
  }}}`;
 export function fromMcp(client, tools) {
-  return bindMcp(client, tools, ["pull", "rules", "releases"], "GitHub");
+  return bindMcp(
+    client,
+    tools,
+    ["pull", "rules", "releases", "reviews"],
+    "GitHub",
+  );
 }
 export function route(config, op) {
   const cliAllowed =
@@ -127,6 +132,18 @@ export function create(config) {
         draft: p.isDraft,
         review: p.reviewDecision,
       };
+    },
+    async reviews({ pr, page = 1 }, ctx) {
+      return request(
+        "reviews",
+        ctx,
+        "repos/" +
+          config.repo +
+          "/pulls/" +
+          positive(pr) +
+          "/reviews?per_page=30&page=" +
+          positive(page),
+      );
     },
     async rules(_, ctx) {
       return request("rules", ctx, "repos/" + config.repo + "/rulesets");

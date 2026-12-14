@@ -58,9 +58,9 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 | core | target, claim, verify, freshness, readiness | Trusted policy and session checks |
 | git | snapshot, status, diff, origin | OMP root, HEAD, tree, status and diff when available. SDK or MCP for strict cleanliness and origin before CLI fallback |
 | jj | snapshot, status, diff, origin, operations, bookmarks, workspaces, stack | OMP JJ root, status and diff when available, SDK or MCP for change IDs and workspace operations, optional CLI fallback |
-| github | pull, rules, releases | Direct GraphQL and REST, exact PR commit and status rollup |
-| gitlab | pull, pipelines, approvals | GitLab REST v4, exact MR head pipeline |
-| bitbucket | pull, pipelines, restrictions | Bitbucket Cloud REST 2.0 |
+| github | pull, reviews, rules, releases | Direct GraphQL and REST, exact PR commit and status rollup |
+| gitlab | pull, discussions, pipelines, approvals | GitLab REST v4, exact MR head pipeline |
+| bitbucket | pull, activity, pipelines, restrictions | Bitbucket Cloud REST 2.0 |
 | forgejo | pull, releases, reviews | Forgejo API v1, including Codeberg |
 | azure | pull, reviewers | Azure DevOps Services, HTTPS origin with org/project/_git/repo |
 | omp | Tool registration and optional PR guard | OMP TypeBox tool schemas |

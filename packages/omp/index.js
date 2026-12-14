@@ -5,7 +5,12 @@ export function register(omp, config, overrides) {
   for (const d of app.descriptors) {
     const T = omp.typebox.Type;
     const parameters = T.Object(
-      d.inputSchema.required ? { pr: T.Integer({ minimum: 1 }) } : {},
+      {
+        ...(d.inputSchema.required ? { pr: T.Integer({ minimum: 1 }) } : {}),
+        ...(d.inputSchema.properties.page
+          ? { page: T.Optional(T.Integer({ minimum: 1 })) }
+          : {}),
+      },
       { additionalProperties: false },
     );
     omp.registerTool({
