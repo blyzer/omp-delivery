@@ -33,8 +33,30 @@ Explicit Git and JJ operations take precedence in SDK then MCP order. Unspecifie
 
 GitHub uses an injected SDK operation first, then authenticated HTTPS, then mapped MCP. Without a token or provider, rules and releases use the signed-in gh session when fallback is enabled. With fallback disabled, these two reads use anonymous REST and private resources need credentials. PR checks require GraphQL authentication and can fall back to gh when no provider or token is available. GitHub.com recognizes GH_TOKEN and GITHUB_TOKEN automatically. Enterprise hosts require an explicit tokenEnv for authenticated HTTPS. A configured but missing token fails closed.
 
-GitHub pull, rules and releases providers receive host, repo, path and optional GraphQL payload. Return the raw GraphQL envelope or REST JSON. Delivery checks the repository and matching PR head before reporting CI. GitLab, Bitbucket, Azure and Forgejo already use HTTPS.
+GitHub pull, rules and releases providers receive host, repo, path and optional GraphQL payload. Return the raw GraphQL envelope or REST JSON. Delivery checks the repository and matching PR head before reporting CI. GitLab, Bitbucket, Azure and Forgejo declare HTTPS for their built-in actions. These four accept whole-adapter overrides only. Per-operation SDK and MCP configurations for them are rejected during registration.
 
 ## Verification
 
 The optional trusted checkRunner(command, args, context) receives the pinned cwd, timeout and cancellation signal. Enforce these limits, reject failures and return normalized stdout as a string on success. With CLI fallback disabled, verification requires this runner. Delivery continues to bind evidence to the checkout and configured checks.
+
+## Inspect configured operations
+
+Call `capabilities({ cwd, signal })` on the object returned by core `delivery`, standalone OMP `register`, or Fabric `provider`. This host-side method adds no tool or protocol action. For example, a pipeline can check whether strict status needs an external provider before invoking a Git snapshot.
+
+```js
+const app = delivery({ actions: ["snapshot"], cliFallback: false }, overrides);
+try {
+  const routes = await app.capabilities({ cwd: process.cwd() });
+  if (routes.git.strictStatus === "missing") {
+    throw new Error("Supply a strict Git status provider");
+  }
+} finally {
+  await app.close();
+}
+```
+
+The report includes only configured operations and their dependencies, including guard and evidence requirements. Git snapshot expands into root, head, tree and strictStatus. JJ snapshot needs a separate root read only on its CLI path. Verification adds a top-level verify entry. Whole-adapter overrides are opaque and reported by action.
+
+Routes are sdk, mcp, omp, standalone, override, https, runner, cli, missing, missing-token or unknown (older adapters without a route hook). Native Delivery methods appear under their injected slot (sdk or standalone). Fabric supplies the host bridge. Discovery does not scan unrelated extensions or connect to MCP servers. It imports required adapters and may open OMP repository handles under Bun. Missing packages and broken bindings propagate errors. It never runs provider operations, executes commands or requests remote data.
+
+This is a point-in-time routing report. CLI availability, remote permissions, credential validity and checkout state are still checked at execution. A route does not grant permission or bypass the pinned checkout or origin checks.

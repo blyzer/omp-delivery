@@ -1,5 +1,8 @@
 import { api } from "omp-delivery-core";
 import { check, ci, project, positive } from "omp-delivery-contracts";
+export function route() {
+  return { route: "https" };
+}
 export function create(c) {
   check(!c.host || c.host === "bitbucket.org", "Bitbucket Cloud only");
   const get = (ctx, p) =>

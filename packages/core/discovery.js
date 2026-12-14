@@ -1,0 +1,52 @@
+import { checkedOrigin } from "./providers.js";
+import { check } from "omp-delivery-contracts";
+
+// Each adapter supplies the actual implementations. Resolving a route never
+// invokes a provider or a command. Cache OMP handles only for this request.
+export function vcsResolver(options, label, ctx, operations, open) {
+  let host;
+  async function resolve(op) {
+    ctx.signal?.throwIfAborted();
+    if (!Object.hasOwn(operations, op)) return { route: "missing" };
+    const { omp, cli } = operations[op];
+    const supplied = (kind) => {
+      const provider = options[kind];
+      if (!provider?.[op]) return;
+      if (typeof provider[op] !== "function") return { route: "missing" };
+      const call = (extra) =>
+        provider[op]({ cwd: ctx.cwd, signal: ctx.signal, ...extra });
+      return {
+        route: kind,
+        call:
+          op === "origin" && kind !== "standalone"
+            ? async (extra) => checkedOrigin(await call(extra))
+            : call,
+      };
+    };
+    const explicit = supplied("sdk") ?? supplied("mcp");
+    if (explicit) return explicit;
+    if (omp) {
+      const call = omp(await (host ??= open()));
+      if (call) return { route: "omp", call };
+    }
+    const standalone = supplied("standalone");
+    if (standalone) return standalone;
+    if (
+      cli &&
+      (options.cliFallback === undefined || options.cliFallback === true)
+    )
+      return { route: "cli", call: cli };
+    return { route: "missing" };
+  }
+  return {
+    async route(op) {
+      return (await resolve(op)).route;
+    },
+    async read(op, extra) {
+      const { call } = await resolve(op);
+      ctx.signal?.throwIfAborted();
+      check(call, "Missing " + label + " capability: " + op);
+      return call(extra);
+    },
+  };
+}

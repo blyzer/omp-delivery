@@ -1,5 +1,8 @@
 import { api } from "omp-delivery-core";
 import { check, ci, project, positive } from "omp-delivery-contracts";
+export function route() {
+  return { route: "https" };
+}
 export function create(c) {
   const [org, team, repo, ...extra] = project(c.repo).split("/");
   check(

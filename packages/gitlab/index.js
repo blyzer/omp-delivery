@@ -1,5 +1,8 @@
 import { api } from "omp-delivery-core";
 import { project, positive } from "omp-delivery-contracts";
+export function route() {
+  return { route: "https" };
+}
 export function create(c) {
   const get = (ctx, p) =>
     api(

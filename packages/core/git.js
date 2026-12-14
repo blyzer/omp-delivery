@@ -4,7 +4,8 @@ import { check } from "omp-delivery-contracts";
 const git = (ctx, ...args) =>
   run("git", ["--no-replace-objects", "--no-optional-locks", ...args], ctx);
 export { remotes };
-import { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
+import { vcsResolver } from "./discovery.js";
+import { bindMcp } from "./providers.js";
 import { isAbsolute } from "node:path";
 export function fromMcp(client, tools) {
   return bindMcp(
@@ -14,53 +15,31 @@ export function fromMcp(client, tools) {
     "Git",
   );
 }
-export function create(options = {}) {
-  // Only explicit overrides preempt OMP. Standalone reads fill missing methods.
-  const read = selectProvider(options, "Git", options.standalone);
-  const supplied = (op) => options.sdk?.[op] || options.mcp?.[op];
-  return {
-    async snapshot(_, ctx) {
-      const repo = ["root", "head", "tree"].every(supplied)
-        ? null
-        : await nativeRepo(ctx.cwd, "git");
-      const handle = repo?.asGit();
-      const root =
-        (supplied("root") ? null : repo?.root()) ??
-        (await read("root", ctx, () =>
-          git(ctx, "rev-parse", "--show-toplevel"),
-        ));
-      check(typeof root === "string" && isAbsolute(root), "Invalid Git root");
-      const revision =
-        !supplied("head") && handle?.headSha
-          ? await handle.headSha(ctx.signal)
-          : await read("head", ctx, () =>
-              git(ctx, "rev-parse", "--verify", "HEAD"),
-            );
-      check(
-        typeof revision === "string" &&
-          /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision),
-        "Expected a committed Git HEAD",
-      );
-      const tree =
-        !supplied("tree") && handle?.resolveRef
-          ? await handle.resolveRef(revision + "^{tree}", ctx.signal)
-          : await read(
-              "tree",
-              ctx,
-              () => git(ctx, "rev-parse", revision + "^{tree}"),
-              { revision },
-            );
-      check(
-        typeof tree === "string" &&
-          tree.length === revision.length &&
-          /^[a-f0-9]+$/.test(tree),
-        "Unable to resolve Git tree",
-      );
-      // Keep the independent branch OID check and explicit submodule/untracked settings.
-      const status = await read(
-        "strictStatus",
-        ctx,
-        async () => {
+function resolver(options, ctx) {
+  return vcsResolver(
+    options,
+    "Git",
+    ctx,
+    {
+      root: {
+        omp: ({ repo }) => repo?.root && (() => repo.root()),
+        cli: () => git(ctx, "rev-parse", "--show-toplevel"),
+      },
+      head: {
+        omp: ({ handle }) =>
+          handle?.headSha && (() => handle.headSha(ctx.signal)),
+        cli: () => git(ctx, "rev-parse", "--verify", "HEAD"),
+      },
+      tree: {
+        omp: ({ handle }) =>
+          handle?.resolveRef &&
+          (({ revision }) =>
+            handle.resolveRef(revision + "^{tree}", ctx.signal)),
+        cli: ({ revision }) => git(ctx, "rev-parse", revision + "^{tree}"),
+      },
+      // Independently confirm HEAD and include untracked files and submodules.
+      strictStatus: {
+        cli: async () => {
           const porcelain = await git(
             ctx,
             "-c",
@@ -78,8 +57,63 @@ export function create(options = {}) {
             clean: lines.every((x) => x.startsWith("# branch.")),
           };
         },
-        { untracked: true, submodules: true },
+      },
+      status: {
+        omp: ({ repo }) =>
+          repo?.statusSummary && (() => repo.statusSummary(ctx.signal)),
+        cli: () => git(ctx, "status", "--porcelain"),
+      },
+      diff: {
+        omp: ({ repo }) =>
+          repo?.uncommittedDiff && (() => repo.uncommittedDiff([], ctx.signal)),
+        cli: () => git(ctx, "diff", "--no-ext-diff", "HEAD", "--"),
+      },
+      origin: { cli: () => remotes(ctx) },
+    },
+    async () => {
+      const repo = await nativeRepo(ctx.cwd, "git");
+      let handle;
+      return {
+        repo,
+        get handle() {
+          return (handle ??= repo?.asGit());
+        },
+      };
+    },
+  );
+}
+export async function routes(methods, options, ctx) {
+  const { route } = resolver(options, ctx);
+  const result = {};
+  for (const op of methods.flatMap((name) =>
+    name === "snapshot" ? ["root", "head", "tree", "strictStatus"] : [name],
+  ))
+    result[op] = await route(op);
+  return result;
+}
+export function create(options = {}) {
+  return {
+    async snapshot(_, ctx) {
+      const { read } = resolver(options, ctx);
+      const root = await read("root");
+      check(typeof root === "string" && isAbsolute(root), "Invalid Git root");
+      const revision = await read("head");
+      check(
+        typeof revision === "string" &&
+          /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision),
+        "Expected a committed Git HEAD",
       );
+      const tree = await read("tree", { revision });
+      check(
+        typeof tree === "string" &&
+          tree.length === revision.length &&
+          /^[a-f0-9]+$/.test(tree),
+        "Unable to resolve Git tree",
+      );
+      const status = await read("strictStatus", {
+        untracked: true,
+        submodules: true,
+      });
       check(
         status?.revision === revision && typeof status.clean === "boolean",
         "Git head changed",
@@ -92,28 +126,8 @@ export function create(options = {}) {
         clean: status.clean,
       };
     },
-    async status(_, ctx) {
-      if (supplied("status")) return read("status", ctx);
-      const repo = await nativeRepo(ctx.cwd, "git");
-      if (repo?.statusSummary) {
-        return repo.statusSummary(ctx.signal);
-      }
-      return read("status", ctx, () => git(ctx, "status", "--porcelain"));
-    },
-    async diff(_, ctx) {
-      if (supplied("diff")) return read("diff", ctx);
-      const repo = await nativeRepo(ctx.cwd, "git");
-      if (repo?.uncommittedDiff) {
-        return repo.uncommittedDiff([], ctx.signal);
-      }
-      return read("diff", ctx, () =>
-        git(ctx, "diff", "--no-ext-diff", "HEAD", "--"),
-      );
-    },
-    async origin(_, ctx) {
-      if (options.sdk?.origin || options.mcp?.origin)
-        return checkedOrigin(await read("origin", ctx));
-      return read("origin", ctx, () => remotes(ctx));
-    },
+    status: (_, ctx) => resolver(options, ctx).read("status"),
+    diff: (_, ctx) => resolver(options, ctx).read("diff"),
+    origin: (_, ctx) => resolver(options, ctx).read("origin"),
   };
 }
