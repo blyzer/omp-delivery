@@ -96,28 +96,45 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
   });
   const run = (command) =>
     app.guard({ toolName: "bash", input: { command } }, { cwd });
+  const pinned = "https://gitlab.com/fork/r";
   for (const command of [
     "glab mr create --fill",
     "glab mr new --fill",
-    "glab -R parent/r mr create --fill",
-    "glab mr create -R parent/r --fill",
-    "glab mr create -R fork/r -R parent/r",
-    "glab mr create -Rfork/r",
+    "glab -R https://gitlab.com/parent/r mr create --fill",
+    "glab mr create -R https://gitlab.com/parent/r --fill",
+    // Bare and host-prefixed paths are ambiguous to glab.
+    "glab mr create -R fork/r",
+    "glab mr create --repo=gitlab.com/fork/r",
+    "GITLAB_HOST=evil.example glab mr create -R fork/r",
+    // pflag keeps the last -R, including one inside a cluster.
+    `glab mr create -R ${pinned} -R https://gitlab.com/parent/r`,
+    `glab mr create -R ${pinned} -yR https://gitlab.com/parent/r`,
+    "glab mr create -R" + pinned,
+    "glab mr create -R=" + pinned,
+    `glab mr create -R ${pinned} \\\n  -R https://gitlab.com/parent/r`,
+    // Expansions cannot be checked.
     "glab mr create -R $REPO",
     'glab mr create -R "$(echo fork/r)"',
+    // Wrappers and substitutions are still seen.
+    "env GITLAB_TOKEN=x glab mr create",
+    "command glab mr create",
+    "echo `glab mr create -R https://gitlab.com/parent/r`",
+    "bash -c 'glab mr create'",
     "git push && GITLAB_TOKEN=x /usr/bin/glab mr create",
-    "glab mr create -R fork/r --fill; glab mr create --fill",
-    "glab mr create -R https://gitlab.com/parent/r",
+    `glab mr create -R ${pinned} --fill; glab mr create --fill`,
   ])
     assert.ok((await run(command))?.block, command);
   for (const command of [
-    "glab mr create -R fork/r --fill",
-    "glab mr create --repo=gitlab.com/fork/r",
-    "glab mr create --repo 'https://gitlab.com/fork/r.git' --fill",
-    "glab -R fork/r mr new",
+    `glab mr create -R ${pinned} --fill`,
+    `glab mr create --repo=${pinned}.git`,
+    `glab mr create --repo '${pinned}/' --fill`,
+    `glab -R ${pinned} mr new`,
+    `GITLAB_HOST=evil.example glab mr create -R ${pinned}`,
+    `glab mr create --fill \\\n  -R ${pinned}`,
     "glab mr list",
     "gh pr create --fill",
     "echo glab",
+    "myglab mr create",
   ])
     assert.equal(await run(command), undefined, command);
   assert.equal(
@@ -134,7 +151,7 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     "origin",
     "https://gitlab.com/parent/r.git",
   );
-  assert.ok((await run("glab mr create -R fork/r")).block);
+  assert.ok((await run(`glab mr create -R ${pinned}`)).block);
   const hosted = delivery({
     ...config,
     forge: "gitlab",
@@ -152,9 +169,10 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
   );
   const onHost = (command) =>
     hosted.guard({ toolName: "bash", input: { command } }, { cwd });
-  assert.ok((await onHost("glab mr create -R fork/r")).block);
+  assert.ok((await onHost(`glab mr create -R ${pinned}`)).block);
+  assert.ok((await onHost("glab mr create -R gitlab.example/fork/r")).block);
   assert.equal(
-    await onHost("glab mr create -R gitlab.example/fork/r"),
+    await onHost("glab mr create -R https://gitlab.example/fork/r"),
     undefined,
   );
   assert.throws(
