@@ -181,3 +181,25 @@ test("a disabled review operation never opens the checkout", async (t) => {
     );
   }
 });
+
+test("anonymous GitHub reviews that fail name the credential and CLI options", async (t) => {
+  const app = delivery(
+    {
+      actions: ["reviews"],
+      root: cwd,
+      forge: "github",
+      host: "enterprise.example",
+      repo: "team/fork",
+    },
+    { git: () => ({ origin: () => "enterprise.example/team/fork" }) },
+  );
+  t.after(() => app.close());
+  await assert.rejects(
+    app.invoke(
+      "reviews",
+      { pr: 7 },
+      { cwd, fetch: async () => new Response("", { status: 404 }) },
+    ),
+    /Provider HTTP 404.*tokenEnv or GH_TOKEN.*routes\.github\.reviews/,
+  );
+});

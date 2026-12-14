@@ -144,6 +144,32 @@ test("disabled dependencies block access before any provider runs", async (t) =>
   );
 });
 
+test("a disabled verify pin and disabled VCS sub-operations say so", async (t) => {
+  const verify = delivery(
+    { actions: ["verify"], root: ctx.cwd, routes: { verify: "disabled" } },
+    { git: unused },
+  );
+  t.after(() => verify.close());
+  assert.equal((await verify.capabilities(ctx)).verify, "disabled");
+  await assert.rejects(
+    verify.invoke("verify", {}, ctx),
+    /Disabled operation verify/,
+  );
+  for (const vcs of ["git", "jj"]) {
+    const op = vcs === "git" ? "head" : "root";
+    const app = delivery({
+      vcs,
+      actions: ["snapshot"],
+      routes: { [vcs]: { [op]: "disabled" } },
+    });
+    t.after(() => app.close());
+    await assert.rejects(
+      app.invoke("snapshot", {}, ctx),
+      new RegExp("Disabled operation " + vcs + "\\." + op),
+    );
+  }
+});
+
 test("replacing a pipeline changes only subsequent runs", async (t) => {
   const runtime = new Runtime();
   t.after(() => runtime.close());

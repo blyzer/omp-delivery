@@ -68,7 +68,22 @@ export function create(config) {
     if (selected === "https" || selected === "missing-token") {
       if (tokenEnv)
         check(process.env[tokenEnv], "Missing configured GitHub token");
-      return api(base, tokenEnv, ctx)(path, payload);
+      try {
+        return await api(base, tokenEnv, ctx)(path, payload);
+      } catch (error) {
+        // Reviews skip the signed-in gh session, so name the way out.
+        if (
+          op === "reviews" &&
+          !tokenEnv &&
+          /Provider HTTP (401|403|404)/.test(error?.message)
+        )
+          throw new Error(
+            error.message +
+              ". GitHub reviews use anonymous REST without a token. Set tokenEnv or GH_TOKEN, or pin routes.github.reviews to cli.",
+            { cause: error },
+          );
+        throw error;
+      }
     }
     check(selected === "cli", "Missing GitHub capability: " + op);
     const args = payload
