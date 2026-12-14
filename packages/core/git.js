@@ -17,7 +17,13 @@ export function fromMcp(client, tools) {
 }
 function resolver(options, ctx) {
   return vcsResolver(
-    options,
+    {
+      sdk: options.sdk,
+      mcp: options.mcp,
+      standalone: options.standalone,
+      cliFallback: options.cliFallback,
+      pins: options.routes?.git,
+    },
     "Git",
     ctx,
     {
@@ -91,6 +97,7 @@ export async function routes(methods, options, ctx) {
     result[op] = await route(op);
   return result;
 }
+export const supportsRoutes = true;
 export function create(options = {}) {
   return {
     async snapshot(_, ctx) {

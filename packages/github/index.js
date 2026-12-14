@@ -1,4 +1,4 @@
-import { run, api, bindMcp, selectProvider } from "omp-delivery-core";
+import { run, api, bindMcp } from "omp-delivery-core";
 import { check, project, positive, endpoint } from "omp-delivery-contracts";
 const query = `query($owner:String!, $name:String!, $pr:Int!){
  repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$pr){
@@ -11,22 +11,32 @@ export function fromMcp(client, tools) {
   return bindMcp(client, tools, ["pull", "rules", "releases"], "GitHub");
 }
 export function route(config, op) {
+  const cliAllowed =
+    config.cliFallback === undefined || config.cliFallback === true;
+  const pin = config.routes?.github?.[op];
+  if (pin === "disabled") return { route: pin };
+  if (pin === "sdk" || pin === "mcp")
+    return { route: typeof config[pin]?.[op] === "function" ? pin : "missing" };
+  if (pin === "cli") return { route: cliAllowed ? "cli" : "missing" };
+  if (pin !== undefined && pin !== "https") return { route: "missing" };
   const tokenEnv =
     config.tokenEnv ??
     ((config.host ?? "github.com") === "github.com"
       ? ["GH_TOKEN", "GITHUB_TOKEN"].find((key) => process.env[key])
       : undefined);
-  if (config.sdk?.[op]) return { route: "sdk" };
+  if (!pin && config.sdk?.[op]) return { route: "sdk" };
   if (tokenEnv)
     return {
       route: process.env[tokenEnv] ? "https" : "missing-token",
       tokenEnv,
     };
+  if (pin === "https") return { route: op === "pull" ? "missing" : "https" };
   if (config.mcp?.[op]) return { route: "mcp" };
-  if (config.cliFallback !== false) return { route: "cli" };
+  if (cliAllowed) return { route: "cli" };
   return { route: op === "pull" ? "missing" : "https" };
 }
 
+export const supportsRoutes = true;
 export function create(config) {
   const [owner, name, ...extra] = project(config.repo).split("/");
   check(!extra.length, "Expected owner/repo");
@@ -36,11 +46,14 @@ export function create(config) {
   const base = cloud
     ? "https://api.github.com/"
     : "https://" + host + "/api/v3/";
-  const read = selectProvider(config, "GitHub");
+
   async function request(op, ctx, path, payload) {
+    ctx.signal?.throwIfAborted();
     const { route: selected, tokenEnv } = route(config, op);
     if (selected === "sdk" || selected === "mcp")
-      return read(op, ctx, undefined, {
+      return config[selected][op]({
+        cwd: ctx.cwd,
+        signal: ctx.signal,
         host,
         repo: config.repo,
         path,
@@ -51,24 +64,23 @@ export function create(config) {
         check(process.env[tokenEnv], "Missing configured GitHub token");
       return api(base, tokenEnv, ctx)(path, payload);
     }
-    return read(op, ctx, async () => {
-      const args = payload
-        ? [
-            "graphql",
-            "-f",
-            "query=" + query,
-            "-f",
-            "owner=" + owner,
-            "-f",
-            "name=" + name,
-            "-F",
-            "pr=" + payload.variables.pr,
-          ]
-        : [path];
-      return JSON.parse(
-        await (ctx.run ?? run)("gh", ["api", "--hostname", host, ...args], ctx),
-      );
-    });
+    check(selected === "cli", "Missing GitHub capability: " + op);
+    const args = payload
+      ? [
+          "graphql",
+          "-f",
+          "query=" + query,
+          "-f",
+          "owner=" + owner,
+          "-f",
+          "name=" + name,
+          "-F",
+          "pr=" + payload.variables.pr,
+        ]
+      : [path];
+    return JSON.parse(
+      await (ctx.run ?? run)("gh", ["api", "--hostname", host, ...args], ctx),
+    );
   }
   return {
     async pull({ pr }, ctx) {

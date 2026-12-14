@@ -9,6 +9,7 @@ import {
   positive,
 } from "omp-delivery-contracts";
 export { vcsResolver } from "./discovery.js";
+import { validateRoutes, verificationRoute } from "./routing.js";
 import { Runtime } from "./runtime.js";
 export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
@@ -97,6 +98,7 @@ export function delivery(options, overrides = {}) {
     c.cliFallback === undefined || typeof c.cliFallback === "boolean",
     "Expected boolean cliFallback",
   );
+  validateRoutes(c.routes, overrides, special);
   check(["git", "jj"].includes(c.vcs), "Choose git or jj");
   const runtime = new Runtime();
   check(Array.isArray(c.actions), "actions must be a list");
@@ -146,15 +148,25 @@ export function delivery(options, overrides = {}) {
     [c.vcs, vcsMethods],
     [c.forge, forgeMethods],
   ].filter(([, methods]) => methods.length);
-  const moduleFor = (id) =>
-    id === "git" ? import("./git.js") : import("omp-delivery-" + id);
+  async function moduleFor(id) {
+    const adapter = await (id === "git"
+      ? import("./git.js")
+      : import("omp-delivery-" + id));
+    if (c.routes?.[id] && ["git", "jj", "github"].includes(id))
+      check(
+        adapter.supportsRoutes === true,
+        "Update adapter for route selection: " + id,
+      );
+    return adapter;
+  }
   function optionsFor(id) {
     const { sdk, mcp, standalone } = overrides.providers?.[id] ?? {};
     return { ...c, sdk, mcp, standalone };
   }
   const load = (id) => async () => {
     if (overrides[id]) return overrides[id](c);
-    return (await moduleFor(id)).create(optionsFor(id));
+    const adapter = await moduleFor(id);
+    return adapter.create(optionsFor(id));
   };
   const setup = Promise.all(
     bindings.map(([id, methods]) => runtime.install(id, load(id), methods)),
@@ -177,21 +189,23 @@ export function delivery(options, overrides = {}) {
         result[id] = Object.fromEntries(
           methods.map((op) => [
             op,
-            adapter.route?.(options, op).route ?? "unknown",
+            c.routes?.[id]?.[op] === "disabled"
+              ? "disabled"
+              : (adapter.route?.(options, op).route ?? "unknown"),
           ]),
         );
       }
     }
     if (actions.has("verify"))
-      result.verify = overrides.checkRunner
-        ? "runner"
-        : c.cliFallback === false
-          ? "missing"
-          : "cli";
+      result.verify = verificationRoute(c, overrides.checkRunner);
     ctx.signal?.throwIfAborted();
     return result;
   }
   const call = async (provider, action, args, ctx) => {
+    check(
+      c.routes?.[provider]?.[action] !== "disabled",
+      "Disabled operation " + provider + "." + action,
+    );
     await setup;
     return (await runtime.run([{ provider, action, args }], ctx))[0];
   };
@@ -236,6 +250,11 @@ export function delivery(options, overrides = {}) {
     if (prActions.has(name)) positive(args.pr);
     if (name === "target") return target(ctx);
     if (vcsMethods.includes(name)) return call(c.vcs, name, args, ctx);
+    if (forgeMethods.includes(name))
+      check(
+        c.routes?.[c.forge]?.[name] !== "disabled",
+        "Disabled operation " + c.forge + "." + name,
+      );
     if (forgeMethods.includes(name) || name === "readiness") await target(ctx);
     if (forgeMethods.includes(name)) return call(c.forge, name, args, ctx);
     let pull;
@@ -249,6 +268,12 @@ export function delivery(options, overrides = {}) {
       }
       await target(ctx);
     }
+    const verification = verificationRoute(c, overrides.checkRunner);
+    if (name === "verify" && c.routes?.verify !== undefined)
+      check(
+        verification === "runner" || verification === "cli",
+        "Missing verification runner",
+      );
     const { evidence } = await import("./evidence.js");
     return evidence(
       name,
@@ -256,7 +281,7 @@ export function delivery(options, overrides = {}) {
       ctx,
       () => call(c.vcs, "snapshot", {}, ctx),
       pull,
-      overrides.checkRunner,
+      verification === "runner" ? overrides.checkRunner : undefined,
     );
   }
   const guard = c.protectPR
