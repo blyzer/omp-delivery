@@ -71,16 +71,40 @@ test("Bitbucket incomplete pages cannot pass", async () => {
     source: { commit: { hash: revision } },
     links: { html: { href: "test" } },
   };
-  const checks = { values: [{ state: "SUCCESSFUL" }] };
-  const ctx = fixture("api.bitbucket.org", [
-    pr,
-    { ...checks, next: "page2" },
-    pr,
-    checks,
-  ]);
+  const page = (state, extra = {}) => ({ values: [{ state }], ...extra });
+  const next = { next: "https://untrusted.example/next" };
   const adapter = bitbucket({ repo });
-  assert.equal((await adapter.pull({ pr: 1 }, ctx)).ci, "unknown");
-  assert.equal((await adapter.pull({ pr: 1 }, ctx)).ci, "passed");
+  const run = async (rows) => {
+    const urls = [];
+    const ctx = fixture("api.bitbucket.org", [pr, ...rows]);
+    const fetch = ctx.fetch;
+    ctx.fetch = (url, opts) => (urls.push(url.href), fetch(url, opts));
+    return { ci: (await adapter.pull({ pr: 1 }, ctx)).ci, urls };
+  };
+  const statuses =
+    "https://api.bitbucket.org/2.0/repositories/team/project/commit/" +
+    revision +
+    "/statuses?pagelen=100&page=";
+
+  // A failure on a later page is found, and each page URL is built locally.
+  const failed = await run([
+    page("SUCCESSFUL", next),
+    page("FAILED", { size: 2 }),
+  ]);
+  assert.equal(failed.ci, "failed");
+  assert.deepEqual(failed.urls.slice(1), [statuses + 1, statuses + 2]);
+  assert.equal((await run([page("SUCCESSFUL")])).ci, "passed");
+
+  // Statuses that change while paging, or more than ten pages, stay unknown.
+  assert.equal(
+    (await run([page("SUCCESSFUL", next), page("SUCCESSFUL", { size: 3 })])).ci,
+    "unknown",
+  );
+  const endless = await run(
+    Array.from({ length: 10 }, () => page("SUCCESSFUL", next)),
+  );
+  assert.equal(endless.ci, "unknown");
+  assert.equal(endless.urls.length, 11);
 });
 test("Forgejo checks are bound to the revision", async () => {
   const p = { state: "open", head: { sha: revision } };

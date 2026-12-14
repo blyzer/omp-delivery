@@ -1,5 +1,6 @@
 import { api } from "omp-delivery-core";
 import { check, ci, cursor, project, positive } from "omp-delivery-contracts";
+const STATUS_PAGES = 10;
 export function route() {
   return { route: "https" };
 }
@@ -15,21 +16,37 @@ export function create(c) {
       c.tokenEnv,
       ctx,
     )("/2.0/repositories/" + project(c.repo) + p);
+  // Read every commit status page by number, building each URL here rather
+  // than following `next`. Anything incomplete stays "unknown": more than
+  // STATUS_PAGES pages, or a total that disagrees with what was collected
+  // (statuses changed while paging).
+  async function statuses(ctx, revision) {
+    const states = [];
+    for (let page = 1; page <= STATUS_PAGES; page++) {
+      const checks = await get(
+        ctx,
+        "/commit/" +
+          encodeURIComponent(revision) +
+          "/statuses?pagelen=100&page=" +
+          page,
+      );
+      states.push(...checks.values.map((x) => x.state.toLowerCase()));
+      if (checks.next) continue;
+      if (checks.size !== undefined && checks.size !== states.length)
+        return "unknown";
+      return ci(states);
+    }
+    return "unknown";
+  }
   return {
     async pull({ pr }, ctx) {
       const p = await get(ctx, "/pullrequests/" + positive(pr));
       const revision = p.source.commit.hash;
-      const checks = await get(
-        ctx,
-        "/commit/" + encodeURIComponent(revision) + "/statuses?pagelen=100",
-      );
       return {
         open: p.state === "OPEN",
         revision,
         url: p.links.html.href,
-        ci: checks.next
-          ? "unknown"
-          : ci(checks.values.map((x) => x.state.toLowerCase())),
+        ci: await statuses(ctx, revision),
       };
     },
     // Bitbucket pages activity with an opaque `ctx` token in `next`. The
