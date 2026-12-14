@@ -8,8 +8,11 @@ export function vcsResolver(options, label, ctx, operations, open) {
   async function resolve(op) {
     ctx.signal?.throwIfAborted();
     if (!Object.hasOwn(operations, op)) return { route: "missing" };
+    const pin = options.pins?.[op];
+    if (pin === "disabled") return { route: "disabled" };
     const { omp, cli } = operations[op];
     const supplied = (kind) => {
+      if (pin && pin !== kind) return;
       const provider = options[kind];
       if (!provider?.[op]) return;
       if (typeof provider[op] !== "function") return { route: "missing" };
@@ -25,13 +28,14 @@ export function vcsResolver(options, label, ctx, operations, open) {
     };
     const explicit = supplied("sdk") ?? supplied("mcp");
     if (explicit) return explicit;
-    if (omp) {
+    if (omp && (!pin || pin === "omp")) {
       const call = omp(await (host ??= open()));
       if (call) return { route: "omp", call };
     }
     const standalone = supplied("standalone");
     if (standalone) return standalone;
     if (
+      (!pin || pin === "cli") &&
       cli &&
       (options.cliFallback === undefined || options.cliFallback === true)
     )

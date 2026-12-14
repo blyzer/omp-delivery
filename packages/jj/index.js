@@ -7,7 +7,12 @@ const jj = (ctx, ...args) =>
 function resolver(options, ctx) {
   const { sdk, mcp, cliFallback, jjCli } = options;
   const reader = vcsResolver(
-    { sdk, mcp, cliFallback: jjCli === false ? false : cliFallback },
+    {
+      sdk,
+      mcp,
+      pins: options.routes?.jj,
+      cliFallback: jjCli === false ? false : cliFallback,
+    },
     "JJ",
     ctx,
     {
@@ -82,6 +87,7 @@ export async function routes(methods, options, ctx) {
   if (result.snapshot === "cli") result.root = await route("root");
   return result;
 }
+export const supportsRoutes = true;
 export function create(options = {}) {
   const action = (op) => (_, ctx) => resolver(options, ctx).read(op);
   return {

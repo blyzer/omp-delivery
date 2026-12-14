@@ -57,6 +57,40 @@ try {
 
 The report includes only configured operations and their dependencies, including guard and evidence requirements. Git snapshot expands into root, head, tree and strictStatus. JJ snapshot needs a separate root read only on its CLI path. Verification adds a top-level verify entry. Whole-adapter overrides are opaque and reported by action.
 
-Routes are sdk, mcp, omp, standalone, override, https, runner, cli, missing, missing-token or unknown (older adapters without a route hook). Native Delivery methods appear under their injected slot (sdk or standalone). Fabric supplies the host bridge. Discovery does not scan unrelated extensions or connect to MCP servers. It imports required adapters and may open OMP repository handles under Bun. Missing packages and broken bindings propagate errors. It never runs provider operations, executes commands or requests remote data.
+Routes are disabled, sdk, mcp, omp, standalone, override, https, runner, cli, missing, missing-token or unknown (older adapters without a route hook). Native Delivery methods appear under their injected slot (sdk or standalone). Fabric supplies the host bridge. Discovery does not scan unrelated extensions or connect to MCP servers. It imports required adapters and may open OMP repository handles under Bun. Missing packages and broken bindings propagate errors. It never runs provider operations, executes commands or requests remote data.
 
 This is a point-in-time routing report. CLI availability, remote permissions, credential validity and checkout state are still checked at execution. A route does not grant permission or bypass the pinned checkout or origin checks.
+
+## Select individual operations
+
+Set `routes` in trusted Delivery configuration. Omitted operations keep automatic selection. A route selects one provider for an operation across all enabled actions that depend on it. It does not enable an action or create a client.
+
+```json
+{
+  "actions": ["snapshot", "status", "diff"],
+  "cliFallback": false,
+  "routes": {
+    "git": {
+      "head": "omp",
+      "strictStatus": "sdk",
+      "diff": "mcp"
+    }
+  }
+}
+```
+
+Here OMP must supply HEAD, the injected SDK must independently confirm the revision and cleanliness, and the mapped MCP client handles diff. Root, tree and status stay automatic. Use the native entry point or supply live providers in host code. Inspect `capabilities()` before running the pipeline.
+
+| Group | Operations | Choices |
+|---|---|---|
+| git | root, head, tree, strictStatus, origin, status, diff | sdk, mcp, cli. Also omp for root, head, tree, status and diff, and standalone for root, head and tree |
+| jj | snapshot, root, status, diff, origin, bookmarks, workspaces, stack, operations | sdk, mcp, cli. Also omp for root, status and diff |
+| github | pull, rules, releases | sdk, mcp, https, cli |
+| gitlab, bitbucket, forgejo, azure | pull and the forge's existing reads | https |
+| verify | Set directly as `"verify": "runner"` inside routes | runner, cli |
+
+Every entry also accepts `disabled`. This blocks the operation for every caller, including implicit dependencies such as origin for PR checks. To remove a tool from registration, omit it from actions. Use a whole-adapter override or routing rules for an adapter, never both. JJ workspace creation and cleanup remain paired with their original provider.
+
+An unavailable selection reports `missing` or `missing-token` and never retries elsewhere. A CLI selection still honors `cliFallback: false` and JJ honors `jjCli: false`. Explicit GitHub HTTPS requires authentication for pull requests. Explicit MCP or CLI uses that provider's credentials. Origin checks still enforce the pinned repository.
+
+To change a running pipeline, call `installPipeline(runtime, id, nextConfig, nextOverrides)` with the same ID. Existing runs finish on the previous binding. Subsequent runs use the replacement. Pass a fresh provider map instead of mutating live clients.
