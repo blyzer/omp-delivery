@@ -96,12 +96,13 @@ test("vendor-only features stay on their own adapters", async () => {
     [gitlab({ repo }), ["approvals", "pipelines"]],
     [bitbucket({ repo }), ["pipelines", "restrictions"]],
     [forgejo({ repo }), ["reviews", "releases"]],
-    [azure({ repo: "org/" + repo }), ["reviewers"]],
+    [azure({ repo: "org/" + repo }), ["reviewers", "threads"]],
   ]) {
     for (const a of actions) await adapter[a]({ pr: 1 }, ctx);
   }
-  assert.equal(urls.length, 9);
+  assert.equal(urls.length, 10);
   assert.ok(urls.some((x) => x.includes("merge_requests/1/approvals")));
   assert.ok(urls.some((x) => x.endsWith("branch-restrictions")));
   assert.ok(urls.some((x) => x.endsWith("pullrequests/1/reviewers")));
+  assert.ok(urls.some((x) => x.endsWith("pullrequests/1/threads")));
 });
