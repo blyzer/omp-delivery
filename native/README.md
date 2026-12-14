@@ -1,6 +1,23 @@
 # Optional native providers
 
-Build from a trusted Delivery checkout. The standard npm packages and entry points do not depend on Rust. This opt-in module uses Node-API, gix 0.90 and jj-lib 0.48. CI builds the native module on Linux, Windows and macOS with Rust 1.100.1. Each platform runs the Git and JJ fixtures under Node 24 and checks provider selection with Node and Bun 1.4.5. The OMP and Fabric host integration runs on Linux. No prebuilt binaries are distributed.
+Build from a trusted Delivery checkout. The standard npm packages and entry points do not depend on Rust. This opt-in module uses Node-API, gix 0.90 and jj-lib 0.48. CI builds the native module on Linux, Windows and macOS with Rust 1.100.1. Each platform runs the Git and JJ fixtures under Node 24 and checks provider selection with Node and Bun 1.4.5. The OMP and Fabric host integration runs on Linux.
+
+## Install a prebuild
+
+Use a trusted checkout of the same commit as the artifact. In [Native prebuilds](https://github.com/blyzer/omp-delivery/actions/workflows/prebuild.yml), choose a successful main push or manual main run. Maintainers can run this workflow again when artifacts expire. PR runs test installation without uploading binaries.
+
+1. Run `node -p "process.platform + '-' + process.arch"` using Node 24 with the same architecture as your OMP runtime. Targets are linux, darwin and win32 on x64 and arm64. Linux requires glibc. Use a local build for incompatible system libraries.
+2. Download the matching `delivery-<target>-<commit>` artifact and extract it outside the checkout. Copy the raw module SHA-256 from that job's summary. The ZIP digest is different. Trust the workflow and commit before proceeding. A checksum detects changed bytes and cannot authenticate the publisher.
+3. Stop processes using the old module. From the trusted checkout run the following with the extracted directory and the 64-character digest.
+
+```sh
+npm ci --offline --ignore-scripts
+node native/prebuilt.mjs install /path/to/extracted-directory SHA256_FROM_SUMMARY
+```
+
+The installer selects the host filename, verifies the bytes and probes the Node-API exports in a child process before replacing `native/delivery.node`. The probe executes native code. The installer does not check the source commit, download files or change provider selection. Use the entry points below.
+
+## Build locally
 
 ```sh
 npm ci --offline --ignore-scripts
