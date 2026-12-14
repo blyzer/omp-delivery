@@ -182,24 +182,72 @@ test("a disabled review operation never opens the checkout", async (t) => {
   }
 });
 
-test("anonymous GitHub reviews that fail name the credential and CLI options", async (t) => {
-  const app = delivery(
-    {
-      actions: ["reviews"],
-      root: cwd,
-      forge: "github",
-      host: "enterprise.example",
-      repo: "team/fork",
-    },
-    { git: () => ({ origin: () => "enterprise.example/team/fork" }) },
-  );
-  t.after(() => app.close());
-  await assert.rejects(
-    app.invoke(
+test("anonymous GitHub reads that fail name only the fixes that apply", async (t) => {
+  const saved = {
+    GH_TOKEN: process.env.GH_TOKEN,
+    GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+  };
+  delete process.env.GH_TOKEN;
+  delete process.env.GITHUB_TOKEN;
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+  });
+  const cases = [
+    [
+      "enterprise.example",
       "reviews",
-      { pr: 7 },
-      { cwd, fetch: async () => new Response("", { status: 404 }) },
-    ),
-    /Provider HTTP 404.*tokenEnv or GH_TOKEN.*routes\.github\.reviews/,
-  );
+      true,
+      /tokenEnv or pin routes\.github\.reviews to cli/,
+      /GH_TOKEN/,
+    ],
+    [
+      "github.com",
+      "reviews",
+      true,
+      /tokenEnv, GH_TOKEN or GITHUB_TOKEN or pin routes\.github\.reviews to cli/,
+    ],
+    [
+      "enterprise.example",
+      "reviews",
+      false,
+      /To read private resources, set tokenEnv\.$/,
+      /cli/,
+    ],
+    [
+      "github.com",
+      "rules",
+      false,
+      /GitHub rules used anonymous REST.*GH_TOKEN/,
+      /cli/,
+    ],
+  ];
+  for (const [host, action, cliFallback, expected, absent] of cases) {
+    const app = delivery(
+      {
+        actions: [action],
+        root: cwd,
+        forge: "github",
+        host,
+        repo: "team/fork",
+        cliFallback,
+      },
+      { git: () => ({ origin: () => host + "/team/fork" }) },
+    );
+    t.after(() => app.close());
+    const error = await app
+      .invoke(
+        action,
+        { pr: 7 },
+        { cwd, fetch: async () => new Response("", { status: 404 }) },
+      )
+      .then(
+        () => assert.fail("expected a 404"),
+        (e) => e,
+      );
+    assert.match(error.message, /^Provider HTTP 404\. /);
+    assert.match(error.message, expected);
+    if (absent) assert.doesNotMatch(error.message, absent);
+  }
 });

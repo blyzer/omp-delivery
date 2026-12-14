@@ -71,17 +71,24 @@ export function create(config) {
       try {
         return await api(base, tokenEnv, ctx)(path, payload);
       } catch (error) {
-        // Reviews skip the signed-in gh session, so name the way out.
-        if (
-          op === "reviews" &&
-          !tokenEnv &&
-          /Provider HTTP (401|403|404)/.test(error?.message)
-        )
+        // Anonymous REST cannot see private resources. Name the ways out
+        // that would actually work for this host and CLI policy.
+        if (!tokenEnv && /Provider HTTP (401|403|404)/.test(error?.message)) {
+          const fixes = [
+            cloud ? "set tokenEnv, GH_TOKEN or GITHUB_TOKEN" : "set tokenEnv",
+          ];
+          if (config.cliFallback !== false)
+            fixes.push("pin routes.github." + op + " to cli");
           throw new Error(
             error.message +
-              ". GitHub reviews use anonymous REST without a token. Set tokenEnv or GH_TOKEN, or pin routes.github.reviews to cli.",
+              ". GitHub " +
+              op +
+              " used anonymous REST without a token. To read private resources, " +
+              fixes.join(" or ") +
+              ".",
             { cause: error },
           );
+        }
         throw error;
       }
     }
