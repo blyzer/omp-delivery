@@ -5,6 +5,13 @@ export function positive(x) {
   check(Number.isSafeInteger(x) && x > 0, "Expected a positive integer");
   return x;
 }
+export function cursor(x) {
+  check(
+    typeof x === "string" && /^[A-Za-z0-9._~+/=-]{1,512}$/.test(x),
+    "Expected an opaque cursor token",
+  );
+  return x;
+}
 export function project(path) {
   check(
     typeof path === "string" &&

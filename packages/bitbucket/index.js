@@ -1,5 +1,5 @@
 import { api } from "omp-delivery-core";
-import { check, ci, project, positive } from "omp-delivery-contracts";
+import { check, ci, cursor, project, positive } from "omp-delivery-contracts";
 export function route() {
   return { route: "https" };
 }
@@ -32,13 +32,18 @@ export function create(c) {
           : ci(checks.values.map((x) => x.state.toLowerCase())),
       };
     },
-    activity: ({ pr, page = 1 }, ctx) =>
+    // Bitbucket pages activity with an opaque `ctx` token in `next`. The
+    // caller passes that token back as `cursor`; the URL is always rebuilt
+    // here from the pinned repository, never taken from the response.
+    activity: ({ pr, page = 1, cursor: token }, ctx) =>
       get(
         ctx,
         "/pullrequests/" +
           positive(pr) +
-          "/activity?pagelen=30&page=" +
-          positive(page),
+          "/activity?pagelen=30&" +
+          (token === undefined
+            ? "page=" + positive(page)
+            : "ctx=" + encodeURIComponent(cursor(token))),
       ),
     pipelines: (_, ctx) => get(ctx, "/pipelines/?pagelen=20"),
     restrictions: (_, ctx) => get(ctx, "/branch-restrictions"),

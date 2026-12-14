@@ -251,3 +251,125 @@ test("anonymous GitHub reads that fail name only the fixes that apply", async (t
     if (absent) assert.doesNotMatch(error.message, absent);
   }
 });
+
+test("Bitbucket activity follows a cursor token without requesting the next link", async (t) => {
+  const repo = "team/fork";
+  const fetchURL = "https://bitbucket.org/" + repo + ".git";
+  const base =
+    "https://api.bitbucket.org/2.0/repositories/team/fork/pullrequests/7/activity?pagelen=30&";
+  const app = delivery(
+    {
+      forge: "bitbucket",
+      host: "bitbucket.org",
+      repo,
+      actions: ["activity"],
+      root: cwd,
+      cliFallback: false,
+    },
+    {
+      providers: {
+        git: { sdk: { origin: () => ({ fetch: fetchURL, push: fetchURL }) } },
+      },
+    },
+  );
+  t.after(() => app.close());
+  const seen = [];
+  const ctx = {
+    cwd,
+    fetch: async (target) => {
+      seen.push(target.href);
+      return Response.json({
+        values: [],
+        next: "https://untrusted.example/activity?ctx=abc",
+      });
+    },
+  };
+  const [d] = app.descriptors;
+  assert.equal(d.inputSchema.properties.cursor.type, "string");
+  assert.equal(d.inputSchema.additionalProperties, false);
+
+  await app.invoke("activity", { pr: 7 }, ctx);
+  await app.invoke("activity", { pr: 7, cursor: "aBc-12_x.~+/=" }, ctx);
+  assert.deepEqual(seen, [
+    base + "page=1",
+    base + "ctx=" + encodeURIComponent("aBc-12_x.~+/="),
+  ]);
+
+  for (const cursor of ["", "a b", "a&page=9", "a#b", "x".repeat(513), 5, null])
+    await assert.rejects(
+      app.invoke("activity", { pr: 7, cursor }, ctx),
+      /opaque cursor/,
+    );
+  await assert.rejects(
+    app.invoke("activity", { pr: 7, page: 2, cursor: "abc" }, ctx),
+    /either page or cursor/,
+  );
+  assert.equal(seen.length, 2);
+});
+
+test("only Bitbucket activity accepts a cursor", async (t) => {
+  const app = delivery(
+    {
+      forge: "github",
+      host: "github.com",
+      repo: "team/fork",
+      actions: ["reviews"],
+      root: cwd,
+      cliFallback: false,
+    },
+    {
+      providers: {
+        git: {
+          sdk: {
+            origin: () => ({
+              fetch: "https://github.com/team/fork.git",
+              push: "https://github.com/team/fork.git",
+            }),
+          },
+        },
+      },
+    },
+  );
+  t.after(() => app.close());
+  const [d] = app.descriptors;
+  assert.equal(d.inputSchema.properties.cursor, undefined);
+  await assert.rejects(
+    app.invoke("reviews", { pr: 7, cursor: "abc" }, { cwd }),
+    /only accepted by Bitbucket activity/,
+  );
+});
+
+test("OMP advertises an optional cursor for Bitbucket activity only", (t) => {
+  let tool;
+  const omp = {
+    registerTool(value) {
+      tool = value;
+    },
+    typebox: {
+      Type: {
+        Integer: (options) => ({ integer: options }),
+        String: (options) => ({ string: options }),
+        Optional: (value) => ({ optional: value }),
+        Object: (value) => value,
+      },
+    },
+  };
+  const app = register(
+    omp,
+    {
+      actions: ["activity"],
+      root: cwd,
+      forge: "bitbucket",
+      host: "bitbucket.org",
+      repo: "team/fork",
+    },
+    { git: () => ({ origin: () => "bitbucket.org/team/fork" }) },
+  );
+  t.after(() => app.close());
+  assert.equal(tool.name, "delivery_activity");
+  assert.deepEqual(tool.parameters.cursor.optional.string, {
+    minLength: 1,
+    maxLength: 512,
+    pattern: "^[A-Za-z0-9._~+/=-]+$",
+  });
+});
