@@ -18,10 +18,13 @@ export function create(c) {
     )("/2.0/repositories/" + project(c.repo) + p);
   // Read every commit status page by number, building each URL here rather
   // than following `next`. Anything incomplete stays "unknown": more than
-  // STATUS_PAGES pages, or a total that disagrees with what was collected
-  // (statuses changed while paging).
+  // STATUS_PAGES pages, a total that disagrees with what was collected, or
+  // a status key seen twice. A status that moves between pages while they
+  // are read (an update can reorder them) pushes another one across the
+  // page boundary, so a skipped status shows up as a repeated key.
   async function statuses(ctx, revision) {
     const states = [];
+    const keys = new Set();
     for (let page = 1; page <= STATUS_PAGES; page++) {
       const checks = await get(
         ctx,
@@ -31,6 +34,11 @@ export function create(c) {
           page,
       );
       states.push(...checks.values.map((x) => x.state.toLowerCase()));
+      if (checks.next || page > 1)
+        for (const { key } of checks.values) {
+          if (typeof key !== "string" || keys.has(key)) return "unknown";
+          keys.add(key);
+        }
       if (checks.next) continue;
       if (checks.size !== undefined && checks.size !== states.length)
         return "unknown";

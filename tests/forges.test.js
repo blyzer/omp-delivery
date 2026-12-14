@@ -71,7 +71,11 @@ test("Bitbucket incomplete pages cannot pass", async () => {
     source: { commit: { hash: revision } },
     links: { html: { href: "test" } },
   };
-  const page = (state, extra = {}) => ({ values: [{ state }], ...extra });
+  let key = 0;
+  const page = (state, extra = {}) => ({
+    values: [{ state, key: "k" + key++ }],
+    ...extra,
+  });
   const next = { next: "https://untrusted.example/next" };
   const adapter = bitbucket({ repo });
   const run = async (rows) => {
@@ -98,6 +102,26 @@ test("Bitbucket incomplete pages cannot pass", async () => {
   // Statuses that change while paging, or more than ten pages, stay unknown.
   assert.equal(
     (await run([page("SUCCESSFUL", next), page("SUCCESSFUL", { size: 3 })])).ci,
+    "unknown",
+  );
+  // A status read twice means another one may have been skipped.
+  const repeated = page("SUCCESSFUL");
+  assert.equal(
+    (
+      await run([
+        { ...repeated, ...next },
+        { ...repeated, size: 2 },
+      ])
+    ).ci,
+    "unknown",
+  );
+  assert.equal(
+    (
+      await run([
+        { values: [{ state: "SUCCESSFUL" }], ...next },
+        { values: [{ state: "SUCCESSFUL" }], size: 2 },
+      ])
+    ).ci,
     "unknown",
   );
   const endless = await run(
