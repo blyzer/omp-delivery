@@ -41,7 +41,9 @@ function fail(message) {
 }
 
 function pkgJson(dir) {
-  return JSON.parse(readFileSync(join(ROOT, "packages", dir, "package.json"), "utf8"));
+  return JSON.parse(
+    readFileSync(join(ROOT, "packages", dir, "package.json"), "utf8"),
+  );
 }
 
 function run(cmd, cwd, env = process.env) {
@@ -77,11 +79,16 @@ const results = [];
 
 for (const dir of PUBLISH_ORDER) {
   const pkgPath = join(ROOT, "packages", dir);
-  if (!existsSync(join(pkgPath, "package.json"))) fail(`Missing package: ${dir}`);
+  if (!existsSync(join(pkgPath, "package.json")))
+    fail(`Missing package: ${dir}`);
   const pkg = pkgJson(dir);
   if (pkg.private === true) {
     console.log(`skip private ${pkg.name}`);
-    results.push({ name: pkg.name, version: pkg.version, status: "skipped-private" });
+    results.push({
+      name: pkg.name,
+      version: pkg.version,
+      status: "skipped-private",
+    });
     continue;
   }
 

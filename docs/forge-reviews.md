@@ -2,11 +2,11 @@
 
 Enable one action for the configured forge. Delivery checks the checkout root, fetch URL and push URL against the pinned destination before every page. A fork must use its own project path. These actions cannot create, approve, merge or retarget a request.
 
-| Forge | Action | Data returned |
-|---|---|---|
-| GitHub and GitHub Enterprise Server | [reviews](https://docs.github.com/en/rest/pulls/reviews#list-reviews-for-a-pull-request) | Submitted review records, including review state and body. Inline comments and issue comments are separate endpoints. |
-| GitLab | [discussions](https://docs.gitlab.com/api/discussions/#list-project-merge-request-discussions) | Discussion threads with notes. Use the merge request IID within the configured project. Nested namespaces are supported. |
-| Bitbucket Cloud | [activity](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-activity-get) | Activity envelope with comments, updates and approval events in values. |
+| Forge                               | Action                                                                                                                                                                  | Data returned                                                                                                            |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| GitHub and GitHub Enterprise Server | [reviews](https://docs.github.com/en/rest/pulls/reviews#list-reviews-for-a-pull-request)                                                                                | Submitted review records, including review state and body. Inline comments and issue comments are separate endpoints.    |
+| GitLab                              | [discussions](https://docs.gitlab.com/api/discussions/#list-project-merge-request-discussions)                                                                          | Discussion threads with notes. Use the merge request IID within the configured project. Nested namespaces are supported. |
+| Bitbucket Cloud                     | [activity](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-activity-get) | Activity envelope with comments, updates and approval events in values.                                                  |
 
 For example, with GitHub reviews enabled, a JavaScript pipeline can call
 

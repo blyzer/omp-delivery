@@ -9,13 +9,19 @@ import { delivery } from "omp-delivery-core";
 import { fromMcp } from "omp-delivery-core/git";
 
 export function setup(client, gitSdk, checkRunner) {
-  const mcp = fromMcp(client, { origin: "git_origin", strictStatus: "git_strict_status" });
-  return delivery({
-    cliFallback: false,
-    forge: "github",
-    repo: "blyzer/omp-delivery",
-    actions: ["snapshot", "target", "pull"]
-  }, { providers: { git: { sdk: gitSdk, mcp } }, checkRunner });
+  const mcp = fromMcp(client, {
+    origin: "git_origin",
+    strictStatus: "git_strict_status",
+  });
+  return delivery(
+    {
+      cliFallback: false,
+      forge: "github",
+      repo: "blyzer/omp-delivery",
+      actions: ["snapshot", "target", "pull"],
+    },
+    { providers: { git: { sdk: gitSdk, mcp } }, checkRunner },
+  );
 }
 ```
 
@@ -81,13 +87,13 @@ Set `routes` in trusted Delivery configuration. Omitted operations keep automati
 
 Here OMP must supply HEAD, the injected SDK must independently confirm the revision and cleanliness, and the mapped MCP client handles diff. Root, tree and status stay automatic. Use the native entry point or supply live providers in host code. Inspect `capabilities()` before running the pipeline.
 
-| Group | Operations | Choices |
-|---|---|---|
-| git | root, head, tree, strictStatus, origin, status, diff | sdk, mcp, cli. Also omp for root, head, tree, status and diff, and standalone for root, head and tree |
-| jj | snapshot, root, status, diff, origin, bookmarks, workspaces, stack, operations | sdk, mcp, cli. Also omp for root, status and diff |
-| github | pull, reviews, rules, releases | sdk, mcp, https, cli |
-| gitlab, bitbucket, forgejo, azure | pull and the forge's existing reads | https |
-| verify | Set directly as `"verify": "runner"` inside routes | runner, cli |
+| Group                             | Operations                                                                     | Choices                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| git                               | root, head, tree, strictStatus, origin, status, diff                           | sdk, mcp, cli. Also omp for root, head, tree, status and diff, and standalone for root, head and tree |
+| jj                                | snapshot, root, status, diff, origin, bookmarks, workspaces, stack, operations | sdk, mcp, cli. Also omp for root, status and diff                                                     |
+| github                            | pull, reviews, rules, releases                                                 | sdk, mcp, https, cli                                                                                  |
+| gitlab, bitbucket, forgejo, azure | pull and the forge's existing reads                                            | https                                                                                                 |
+| verify                            | Set directly as `"verify": "runner"` inside routes                             | runner, cli                                                                                           |
 
 Every entry also accepts `disabled`. This blocks the operation for every caller, including implicit dependencies such as origin for PR checks. To remove a tool from registration, omit it from actions. Use a whole-adapter override or routing rules for an adapter, never both. JJ workspace creation and cleanup remain paired with their original provider.
 

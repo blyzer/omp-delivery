@@ -32,7 +32,7 @@ The first build needs access to the pinned Cargo dependencies. The tests require
 Load either `native/omp.js` or `native/fabric.js` by absolute path in place of its standard extension. Keep the trusted config outside the target checkout. For example, set `OMP_DELIVERY_CONFIG` to a file containing
 
 ```json
-{"vcs":"git","actions":["snapshot","origin"],"cliFallback":false}
+{ "vcs": "git", "actions": ["snapshot", "origin"], "cliFallback": false }
 ```
 
 The extension entry points use the workspace dependencies installed above. For a separate pipeline, `native/index.js` only needs its adjacent `delivery.node` binary. Pass its plain provider objects to the pipeline’s own Delivery core from this revision. Copying these objects does not trigger host discovery. Core resolves OMP lazily on the first relevant operation and caches the bindings. Set `OMP_DELIVERY_HOST_ROOT` before that operation if necessary.
@@ -44,7 +44,10 @@ import { delivery } from "omp-delivery-core";
 import { workspace } from "omp-delivery-jj";
 import { providers, jj } from "./native/index.js";
 
-const app = delivery({ vcs: "jj", actions: ["snapshot"], cliFallback: false }, { providers });
+const app = delivery(
+  { vcs: "jj", actions: ["snapshot"], cliFallback: false },
+  { providers },
+);
 const ctx = { cwd: process.cwd() };
 try {
   const identity = await app.invoke("snapshot", {}, ctx);
@@ -52,7 +55,10 @@ try {
 } finally {
   await app.close();
 }
-const lease = await workspace(ctx, "/absolute/external/parent", { sdk: jj, cliFallback: false });
+const lease = await workspace(ctx, "/absolute/external/parent", {
+  sdk: jj,
+  cliFallback: false,
+});
 try {
   console.log(lease.cwd);
 } finally {
@@ -64,12 +70,12 @@ try {
 
 The optional native provider returns structured arrays for four existing actions. The CLI adapter continues to return display text. Rebuild the module after updating the source.
 
-| Action | Records |
-| --- | --- |
-| `bookmarks` | Local names, added and removed target commit IDs, and conflict flags |
-| `workspaces` | Workspace names, recorded revision IDs, and which workspace is current |
-| `operations` | Up to 15 recent operation IDs, parent IDs, descriptions, and snapshot flags |
-| `stack` | The recorded working-copy commit and its ancestors across all parents, up to 20 generations including the starting commit. Includes revision, change ID, parents, first description line and conflict flag |
+| Action       | Records                                                                                                                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bookmarks`  | Local names, added and removed target commit IDs, and conflict flags                                                                                                                                       |
+| `workspaces` | Workspace names, recorded revision IDs, and which workspace is current                                                                                                                                     |
+| `operations` | Up to 15 recent operation IDs, parent IDs, descriptions, and snapshot flags                                                                                                                                |
+| `stack`      | The recorded working-copy commit and its ancestors across all parents, up to 20 generations including the starting commit. Includes revision, change ID, parents, first description line and conflict flag |
 
 These actions read recorded state. If the current workspace’s recorded checkout commit differs from the repository view or its recorded operation has been garbage-collected, all four reject the read with `Stale JJ workspace`. Update that checkout before retrying. Unrelated operations that leave its commit unchanged are allowed. The workspace list describes the recorded revisions of other workspaces without inspecting their files. They do not snapshot pending edits or reconcile divergent operation heads. If multiple heads exist, resolve the divergence in JJ before inspecting again. Use `snapshot` for verification of the actual working tree.
 

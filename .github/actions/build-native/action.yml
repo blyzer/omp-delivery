@@ -3,10 +3,10 @@ description: Restore Rust dependencies and build the locked native module
 inputs:
   toolchain:
     description: Rust toolchain used only by this build
-    default: '1.100.1'
+    default: "1.100.1"
   save-cache:
     description: Allow one job to populate the shared dependency cache
-    default: 'true'
+    default: "true"
   cache-paths:
     description: Cargo dependencies shared between jobs on the same platform
     default: |
