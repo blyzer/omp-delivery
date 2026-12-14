@@ -10,6 +10,17 @@ export function register(omp, config, overrides) {
         ...(d.inputSchema.properties.page
           ? { page: T.Optional(T.Integer({ minimum: 1 })) }
           : {}),
+        ...(d.inputSchema.properties.cursor
+          ? {
+              cursor: T.Optional(
+                T.String({
+                  minLength: 1,
+                  maxLength: d.inputSchema.properties.cursor.maxLength,
+                  pattern: d.inputSchema.properties.cursor.pattern,
+                }),
+              ),
+            }
+          : {}),
       },
       { additionalProperties: false },
     );

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { delivery } from "omp-delivery-core";
 import { register } from "omp-delivery-omp";
 import { fromMcp } from "omp-delivery-github";
+import { cursorPattern } from "omp-delivery-contracts";
 
 const cwd = process.cwd();
 const cases = [
@@ -250,4 +251,146 @@ test("anonymous GitHub reads that fail name only the fixes that apply", async (t
     assert.match(error.message, expected);
     if (absent) assert.doesNotMatch(error.message, absent);
   }
+});
+
+test("Bitbucket activity follows a cursor token without requesting the next link", async (t) => {
+  const repo = "team/fork";
+  const fetchURL = "https://bitbucket.org/" + repo + ".git";
+  const base =
+    "https://api.bitbucket.org/2.0/repositories/team/fork/pullrequests/7/activity?pagelen=30&";
+  const app = delivery(
+    {
+      forge: "bitbucket",
+      host: "bitbucket.org",
+      repo,
+      actions: ["activity"],
+      root: cwd,
+      cliFallback: false,
+    },
+    {
+      providers: {
+        git: { sdk: { origin: () => ({ fetch: fetchURL, push: fetchURL }) } },
+      },
+    },
+  );
+  t.after(() => app.close());
+  const seen = [];
+  const ctx = {
+    cwd,
+    fetch: async (target) => {
+      seen.push(target.href);
+      return Response.json({
+        values: [],
+        next: "https://untrusted.example/activity?ctx=abc",
+      });
+    },
+  };
+  const [d] = app.descriptors;
+  assert.equal(d.inputSchema.properties.cursor.type, "string");
+  assert.equal(d.inputSchema.additionalProperties, false);
+
+  await app.invoke("activity", { pr: 7 }, ctx);
+  await app.invoke("activity", { pr: 7, cursor: "aBc-12_x.~+/=" }, ctx);
+  // Separators stay inside the single ctx value instead of adding parameters.
+  await app.invoke("activity", { pr: 7, cursor: "a&page=9#b?c/../d" }, ctx);
+  assert.deepEqual(seen, [
+    base + "page=1",
+    base + "ctx=aBc-12_x.~%2B%2F%3D",
+    base + "ctx=a%26page%3D9%23b%3Fc%2F..%2Fd",
+  ]);
+  for (const href of seen.slice(1)) {
+    const url = new URL(href);
+    assert.equal(url.origin, "https://api.bitbucket.org");
+    assert.equal(
+      url.pathname,
+      "/2.0/repositories/team/fork/pullrequests/7/activity",
+    );
+    assert.deepEqual([...url.searchParams.keys()], ["pagelen", "ctx"]);
+  }
+
+  for (const cursor of [
+    "",
+    "a b",
+    "a\nb",
+    "caf\u00e9",
+    "x".repeat(513),
+    5,
+    null,
+  ])
+    await assert.rejects(
+      app.invoke("activity", { pr: 7, cursor }, ctx),
+      /opaque cursor/,
+    );
+  await assert.rejects(
+    app.invoke("activity", { pr: 7, page: 2, cursor: "abc" }, ctx),
+    /either page or cursor/,
+  );
+  assert.equal(seen.length, 3);
+});
+
+test("only Bitbucket activity accepts a cursor", async (t) => {
+  const app = delivery(
+    {
+      forge: "github",
+      host: "github.com",
+      repo: "team/fork",
+      actions: ["reviews"],
+      root: cwd,
+      cliFallback: false,
+    },
+    {
+      providers: {
+        git: {
+          sdk: {
+            origin: () => ({
+              fetch: "https://github.com/team/fork.git",
+              push: "https://github.com/team/fork.git",
+            }),
+          },
+        },
+      },
+    },
+  );
+  t.after(() => app.close());
+  const [d] = app.descriptors;
+  assert.equal(d.inputSchema.properties.cursor, undefined);
+  await assert.rejects(
+    app.invoke("reviews", { pr: 7, cursor: "abc" }, { cwd }),
+    /only accepted by Bitbucket activity/,
+  );
+});
+
+test("OMP advertises an optional cursor for Bitbucket activity only", (t) => {
+  let tool;
+  const omp = {
+    registerTool(value) {
+      tool = value;
+    },
+    typebox: {
+      Type: {
+        Integer: (options) => ({ integer: options }),
+        String: (options) => ({ string: options }),
+        Optional: (value) => ({ optional: value }),
+        Object: (value) => value,
+      },
+    },
+  };
+  const app = register(
+    omp,
+    {
+      actions: ["activity"],
+      root: cwd,
+      forge: "bitbucket",
+      host: "bitbucket.org",
+      repo: "team/fork",
+    },
+    { git: () => ({ origin: () => "bitbucket.org/team/fork" }) },
+  );
+  t.after(() => app.close());
+  assert.equal(tool.name, "delivery_activity");
+  assert.deepEqual(tool.parameters.cursor.optional.string, {
+    minLength: 1,
+    maxLength: 512,
+    pattern: cursorPattern,
+  });
 });

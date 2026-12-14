@@ -7,6 +7,8 @@ import {
   empty,
   prSchema,
   positive,
+  cursor,
+  cursorPattern,
 } from "omp-delivery-contracts";
 export { vcsResolver } from "./discovery.js";
 import { validateRoutes, verificationRoute } from "./routing.js";
@@ -45,6 +47,20 @@ const prActions = new Set([
 const pagedPR = {
   ...prSchema,
   properties: { ...prSchema.properties, page: { type: "integer", minimum: 1 } },
+};
+// Bitbucket pages activity with an opaque `ctx` token in its `next` link.
+// Callers pass that token back; Delivery never requests the link itself.
+const cursorPR = {
+  ...pagedPR,
+  properties: {
+    ...pagedPR.properties,
+    cursor: {
+      type: "string",
+      minLength: 1,
+      maxLength: 512,
+      pattern: cursorPattern,
+    },
+  },
 };
 const evidenceActions = ["claim", "verify", "freshness", "readiness"];
 export function settings() {
@@ -237,6 +253,7 @@ export function delivery(options, overrides = {}) {
     (c.forge === "github" && name === "reviews") ||
     (c.forge === "gitlab" && name === "discussions") ||
     (c.forge === "bitbucket" && name === "activity");
+  const cursored = (name) => c.forge === "bitbucket" && name === "activity";
   const descriptors = [...actions].map((name) => ({
     name,
     namespace: "delivery",
@@ -251,7 +268,13 @@ export function delivery(options, overrides = {}) {
                 ["snapshot", "status", "diff", "freshness"].includes(name))
             ? "write"
             : "read",
-    inputSchema: paged(name) ? pagedPR : prActions.has(name) ? prSchema : empty,
+    inputSchema: cursored(name)
+      ? cursorPR
+      : paged(name)
+        ? pagedPR
+        : prActions.has(name)
+          ? prSchema
+          : empty,
   }));
   async function invoke(name, args = {}, ctx) {
     check(actions.has(name), "Disabled action " + name);
@@ -259,6 +282,11 @@ export function delivery(options, overrides = {}) {
     ctx.signal?.throwIfAborted();
     if (prActions.has(name)) positive(args.pr);
     if (paged(name) && args.page !== undefined) positive(args.page);
+    if (args.cursor !== undefined) {
+      check(cursored(name), "Cursor is only accepted by Bitbucket activity");
+      check(args.page === undefined, "Pass either page or cursor, not both");
+      cursor(args.cursor);
+    }
     if (name === "target") return target(ctx);
     if (vcsMethods.includes(name)) return call(c.vcs, name, args, ctx);
     if (forgeMethods.includes(name))
