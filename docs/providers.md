@@ -33,7 +33,7 @@ Explicit Git and JJ operations take precedence in SDK then MCP order. Unspecifie
 
 GitHub uses an injected SDK operation first, then authenticated HTTPS, then mapped MCP. Without a token or provider, rules and releases use the signed-in gh session when fallback is enabled. With fallback disabled, these two reads use anonymous REST and private resources need credentials. PR checks require GraphQL authentication and can fall back to gh when no provider or token is available. GitHub.com recognizes GH_TOKEN and GITHUB_TOKEN automatically. Enterprise hosts require an explicit tokenEnv for authenticated HTTPS. A configured but missing token fails closed.
 
-GitHub pull, rules and releases providers receive host, repo, path and optional GraphQL payload. Return the raw GraphQL envelope or REST JSON. Delivery checks the repository and matching PR head before reporting CI. GitLab, Bitbucket, Azure and Forgejo declare HTTPS for their built-in actions. These four accept whole-adapter overrides only. Per-operation SDK and MCP configurations for them are rejected during registration.
+GitHub pull, reviews, rules and releases providers receive host, repo, path and optional GraphQL payload. Return the raw GraphQL envelope or REST JSON. Delivery checks the repository and matching PR head before reporting CI. GitLab, Bitbucket, Azure and Forgejo declare HTTPS for their built-in actions. These four accept whole-adapter overrides only. Per-operation SDK and MCP configurations for them are rejected during registration.
 
 ## Verification
 
@@ -85,7 +85,7 @@ Here OMP must supply HEAD, the injected SDK must independently confirm the revis
 |---|---|---|
 | git | root, head, tree, strictStatus, origin, status, diff | sdk, mcp, cli. Also omp for root, head, tree, status and diff, and standalone for root, head and tree |
 | jj | snapshot, root, status, diff, origin, bookmarks, workspaces, stack, operations | sdk, mcp, cli. Also omp for root, status and diff |
-| github | pull, rules, releases | sdk, mcp, https, cli |
+| github | pull, reviews, rules, releases | sdk, mcp, https, cli |
 | gitlab, bitbucket, forgejo, azure | pull and the forge's existing reads | https |
 | verify | Set directly as `"verify": "runner"` inside routes | runner, cli |
 

@@ -27,9 +27,9 @@ const vcsActions = ["snapshot", "status", "diff", "origin"];
 const special = {
   git: [],
   jj: ["bookmarks", "workspaces", "operations", "stack"],
-  github: ["rules", "releases"],
-  gitlab: ["approvals", "pipelines"],
-  bitbucket: ["pipelines", "restrictions"],
+  github: ["reviews", "rules", "releases"],
+  gitlab: ["discussions", "approvals", "pipelines"],
+  bitbucket: ["activity", "pipelines", "restrictions"],
   azure: ["reviewers"],
   forgejo: ["reviews", "releases"],
 };
@@ -39,7 +39,13 @@ const prActions = new Set([
   "approvals",
   "reviewers",
   "reviews",
+  "discussions",
+  "activity",
 ]);
+const pagedPR = {
+  ...prSchema,
+  properties: { ...prSchema.properties, page: { type: "integer", minimum: 1 } },
+};
 const evidenceActions = ["claim", "verify", "freshness", "readiness"];
 export function settings() {
   const file =
@@ -227,6 +233,10 @@ export function delivery(options, overrides = {}) {
     const root = realpathSync(c.root);
     check(dir === root, "Run Delivery at the pinned checkout root");
   }
+  const paged = (name) =>
+    (c.forge === "github" && name === "reviews") ||
+    (c.forge === "gitlab" && name === "discussions") ||
+    (c.forge === "bitbucket" && name === "activity");
   const descriptors = [...actions].map((name) => ({
     name,
     namespace: "delivery",
@@ -241,13 +251,14 @@ export function delivery(options, overrides = {}) {
                 ["snapshot", "status", "diff", "freshness"].includes(name))
             ? "write"
             : "read",
-    inputSchema: prActions.has(name) ? prSchema : empty,
+    inputSchema: paged(name) ? pagedPR : prActions.has(name) ? prSchema : empty,
   }));
   async function invoke(name, args = {}, ctx) {
     check(actions.has(name), "Disabled action " + name);
     scope(ctx);
     ctx.signal?.throwIfAborted();
     if (prActions.has(name)) positive(args.pr);
+    if (paged(name) && args.page !== undefined) positive(args.page);
     if (name === "target") return target(ctx);
     if (vcsMethods.includes(name)) return call(c.vcs, name, args, ctx);
     if (forgeMethods.includes(name))

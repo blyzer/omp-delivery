@@ -5,6 +5,10 @@ export function route() {
 }
 export function create(c) {
   check(!c.host || c.host === "bitbucket.org", "Bitbucket Cloud only");
+  check(
+    project(c.repo).split("/").length === 2,
+    "Expected workspace/repository",
+  );
   const get = (ctx, p) =>
     api(
       "https://api.bitbucket.org",
@@ -28,6 +32,14 @@ export function create(c) {
           : ci(checks.values.map((x) => x.state.toLowerCase())),
       };
     },
+    activity: ({ pr, page = 1 }, ctx) =>
+      get(
+        ctx,
+        "/pullrequests/" +
+          positive(pr) +
+          "/activity?pagelen=30&page=" +
+          positive(page),
+      ),
     pipelines: (_, ctx) => get(ctx, "/pipelines/?pagelen=20"),
     restrictions: (_, ctx) => get(ctx, "/branch-restrictions"),
   };

@@ -29,6 +29,14 @@ export function create(c) {
                 : "pending",
       };
     },
+    discussions: ({ pr, page = 1 }, ctx) =>
+      get(
+        ctx,
+        "/merge_requests/" +
+          positive(pr) +
+          "/discussions?per_page=30&page=" +
+          positive(page),
+      ),
     approvals: ({ pr }, ctx) =>
       get(ctx, "/merge_requests/" + positive(pr) + "/approvals"),
     pipelines: (_, ctx) => get(ctx, "/pipelines?per_page=20"),
