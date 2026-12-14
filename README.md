@@ -62,7 +62,7 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 | gitlab         | pull, discussions, pipelines, approvals                                  | GitLab REST v4, exact MR head pipeline                                                                                 |
 | bitbucket      | pull, activity, pipelines, restrictions                                  | Bitbucket Cloud REST 2.0                                                                                               |
 | forgejo        | pull, releases, reviews                                                  | Forgejo API v1, including Codeberg                                                                                     |
-| azure          | pull, reviewers                                                          | Azure DevOps Services, HTTPS origin with org/project/\_git/repo                                                        |
+| azure          | pull, reviewers, threads                                                 | Azure DevOps Services, HTTPS origin with org/project/\_git/repo                                                        |
 | omp            | Tool registration and optional PR guard                                  | OMP TypeBox tool schemas                                                                                               |
 | fabric         | Versioned provider discovery and optional PR guard                       | Unmodified Fabric registry                                                                                             |
 

@@ -394,3 +394,52 @@ test("OMP advertises an optional cursor for Bitbucket activity only", (t) => {
     pattern: cursorPattern,
   });
 });
+
+test("Azure threads read every thread of the pinned repository's PR", async (t) => {
+  const fetchURL = "https://dev.azure.com/org/team/_git/fork";
+  let push = fetchURL;
+  const urls = [];
+  const app = delivery(
+    {
+      forge: "azure",
+      repo: "org/team/fork",
+      actions: ["threads"],
+      root: cwd,
+      cliFallback: false,
+    },
+    {
+      providers: {
+        git: { sdk: { origin: () => ({ fetch: fetchURL, push }) } },
+      },
+    },
+  );
+  t.after(() => app.close());
+  const result = { value: [{ id: 1, comments: [] }], count: 1 };
+  const ctx = {
+    cwd,
+    fetch: async (target, opts) => {
+      urls.push(target.href);
+      assert.equal(opts.redirect, "error");
+      assert.equal(opts.method, undefined);
+      return Response.json(result);
+    },
+  };
+  const [d] = app.descriptors;
+  assert.equal(d.name, "threads");
+  assert.equal(d.risk, "network");
+  assert.deepEqual(d.inputSchema.required, ["pr"]);
+  assert.equal(d.inputSchema.properties.page, undefined);
+  assert.equal((await app.capabilities(ctx)).azure.threads, "https");
+  assert.deepEqual(await app.invoke("threads", { pr: 7 }, ctx), result);
+  assert.deepEqual(urls, [
+    "https://dev.azure.com/org/team/_apis/git/repositories/fork/pullrequests/7/threads?api-version=7.1",
+  ]);
+  for (const args of [{ pr: 0 }, { pr: "7" }, { pr: 7, cursor: "x" }])
+    await assert.rejects(app.invoke("threads", args, ctx));
+  push = "https://dev.azure.com/org/team/_git/upstream";
+  await assert.rejects(
+    app.invoke("threads", { pr: 7 }, ctx),
+    /push|target|origin/i,
+  );
+  assert.equal(urls.length, 1);
+});
