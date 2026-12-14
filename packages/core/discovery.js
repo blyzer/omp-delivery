@@ -7,6 +7,7 @@ export function vcsResolver(options, label, ctx, operations, open) {
   let host;
   async function resolve(op) {
     ctx.signal?.throwIfAborted();
+    if (!Object.hasOwn(operations, op)) return { route: "missing" };
     const { omp, cli } = operations[op];
     const supplied = (kind) => {
       const provider = options[kind];

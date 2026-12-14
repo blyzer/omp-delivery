@@ -173,3 +173,24 @@ test("VCS discovery agrees with execution and never invokes the selected method"
     }
   }
 });
+
+test("unknown VCS operations cannot inherit or fall through to CLI", async () => {
+  const git = await import("omp-delivery-core/git");
+  const jj = await import("omp-delivery-jj");
+  for (const adapter of [git, jj]) {
+    const routes = await adapter.routes(["future", "toString"], {}, { cwd });
+    assert.deepEqual(routes, { future: "missing", toString: "missing" });
+  }
+});
+
+test("CLI fallback defaults on and rejects non-boolean configuration", async () => {
+  const jj = await import("omp-delivery-jj");
+  assert.throws(() => delivery({ cliFallback: null }), /boolean cliFallback/);
+  for (const cliFallback of [undefined, true, false, null]) {
+    const routes = await jj.routes(["stack"], { cliFallback }, { cwd });
+    assert.equal(
+      routes.stack,
+      cliFallback === false || cliFallback === null ? "missing" : "cli",
+    );
+  }
+});
