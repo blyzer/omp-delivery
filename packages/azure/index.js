@@ -43,5 +43,8 @@ export function create(c) {
     },
     reviewers: ({ pr }, ctx) =>
       get(ctx, "/pullrequests/" + positive(pr) + "/reviewers"),
+    // Azure returns every thread of the pull request in one response.
+    threads: ({ pr }, ctx) =>
+      get(ctx, "/pullrequests/" + positive(pr) + "/threads"),
   };
 }

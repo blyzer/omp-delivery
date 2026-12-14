@@ -32,7 +32,7 @@ const special = {
   github: ["reviews", "rules", "releases"],
   gitlab: ["discussions", "approvals", "pipelines"],
   bitbucket: ["activity", "pipelines", "restrictions"],
-  azure: ["reviewers"],
+  azure: ["reviewers", "threads"],
   forgejo: ["reviews", "releases"],
 };
 const prActions = new Set([
@@ -43,6 +43,7 @@ const prActions = new Set([
   "reviews",
   "discussions",
   "activity",
+  "threads",
 ]);
 const pagedPR = {
   ...prSchema,
