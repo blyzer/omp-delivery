@@ -47,8 +47,12 @@ export function vcsResolver(options, label, ctx, operations, open) {
       return (await resolve(op)).route;
     },
     async read(op, extra) {
-      const { call } = await resolve(op);
+      const { call, route } = await resolve(op);
       ctx.signal?.throwIfAborted();
+      check(
+        route !== "disabled",
+        "Disabled operation " + label.toLowerCase() + "." + op,
+      );
       check(call, "Missing " + label + " capability: " + op);
       return call(extra);
     },

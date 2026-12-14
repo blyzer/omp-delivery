@@ -280,11 +280,13 @@ export function delivery(options, overrides = {}) {
       await target(ctx);
     }
     const verification = verificationRoute(c, overrides.checkRunner);
-    if (name === "verify" && c.routes?.verify !== undefined)
+    if (name === "verify" && c.routes?.verify !== undefined) {
+      check(verification !== "disabled", "Disabled operation verify");
       check(
         verification === "runner" || verification === "cli",
         "Missing verification runner",
       );
+    }
     const { evidence } = await import("./evidence.js");
     return evidence(
       name,

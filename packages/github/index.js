@@ -68,7 +68,29 @@ export function create(config) {
     if (selected === "https" || selected === "missing-token") {
       if (tokenEnv)
         check(process.env[tokenEnv], "Missing configured GitHub token");
-      return api(base, tokenEnv, ctx)(path, payload);
+      try {
+        return await api(base, tokenEnv, ctx)(path, payload);
+      } catch (error) {
+        // Anonymous REST cannot see private resources. Name the ways out
+        // that would actually work for this host and CLI policy.
+        if (!tokenEnv && /Provider HTTP (401|403|404)/.test(error?.message)) {
+          const fixes = [
+            cloud ? "set tokenEnv, GH_TOKEN or GITHUB_TOKEN" : "set tokenEnv",
+          ];
+          if (config.cliFallback !== false)
+            fixes.push("pin routes.github." + op + " to cli");
+          throw new Error(
+            error.message +
+              ". GitHub " +
+              op +
+              " used anonymous REST without a token. To read private resources, " +
+              fixes.join(" or ") +
+              ".",
+            { cause: error },
+          );
+        }
+        throw error;
+      }
     }
     check(selected === "cli", "Missing GitHub capability: " + op);
     const args = payload
