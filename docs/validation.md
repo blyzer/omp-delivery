@@ -1,5 +1,7 @@
 # Validation record
 
+## Initial build
+
 The initial build was exercised on Linux with Node 24.22.3, Bun 1.4.5, Git and JJ 0.48.0. The portable test suite ran 21 cases, including real temporary Git repositories and pure JJ workspaces. GitHub's live API reported four passing workflow jobs for blyzer/omp-fabric#16 at 04ff3b2, and the local SHA and repository matched. GitLab, Bitbucket Cloud, Azure DevOps and Forgejo were exercised using response fixtures. No hosted project was modified by the adapters.
 
 OMP 19.2.1 loaded the standalone tool and the Fabric bridge in a harness using fixture session managers. The unmodified Fabric 712ed99 ActionRegistry returned the same revision as the standalone tool. Host integration has not been tested with a model or a real pair of independent users. Native Git and JJ discovery were checked with optional pi-natives 19.2.1 available. Standard workspace installation has no external dependencies and uses CLI fallback when the native package cannot be resolved.
@@ -8,4 +10,17 @@ The optional Fabric Bash routing change is separate in blyzer/omp-fabric#16. No 
 
 ## CI coverage
 
-The matrix and host jobs pin Node 24. Linux, Windows and macOS select the JJ 0.48.0 archive by OS and architecture (x64 or ARM64) and verify SHA-256 before extraction. Downloads allow three attempts within a five-minute install step. A checksum mismatch fails immediately. Set `DELIVERY_REQUIRE_JJ=1` locally to reproduce the mandatory JJ checks. The Linux host job pins the unmodified Fabric commit and installs its locked OMP dependency. It compares the entire snapshot returned by the standalone tool with the registry action. This tests the two bridges with fixture sessions, without model calls or credentials.
+The matrix, format and host jobs pin Node 24. Linux, Windows and macOS select the JJ 0.48.0 archive by OS and architecture (x64 or ARM64) and verify SHA-256 before extraction. All six pinned checksums were compared with the official v0.48.0 release archives. Downloads allow three attempts within a ten-minute install step. A checksum mismatch fails immediately. Set `DELIVERY_REQUIRE_JJ=1` locally to reproduce the mandatory JJ checks. The Linux host job pins the unmodified Fabric commit and installs its locked OMP dependency. It compares the entire snapshot returned by the standalone tool with the registry action. This tests the two bridges with fixture sessions, without model calls or credentials.
+
+The format job runs `npm run format:check` (Prettier 3.8.1, fetched through npx) over the whole repository. The prebuild workflow builds and verifies the native module for six targets: Linux, macOS and Windows on x64 and ARM64. It runs when native code, the build action or the installer changes.
+
+## Current test suite
+
+`npm test` now runs 61 cases. Without jj on PATH, 3 JJ cases skip; CI sets `DELIVERY_REQUIRE_JJ=1` so they must run there. Since the initial build the suite added coverage for:
+
+- Per-operation route pins and disabled operations, and the capability report that names the route each operation would take.
+- Paginated review reads for GitHub, GitLab and Bitbucket, including the pinned-fork check before every page and the anonymous-read error hints for GitHub.
+- Bitbucket activity cursors, which stay inside the single `ctx` value and never cause Delivery to request the server's `next` link.
+- Native Git and JJ inspection and the prebuilt installer.
+
+Remote providers are still exercised with response fixtures, not live accounts. In particular, the Bitbucket `ctx` cursor has not been tried against a live workspace.
