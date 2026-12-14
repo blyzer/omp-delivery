@@ -17,7 +17,11 @@ export function setup(omp, client, sdk) {
   });
   const options = { sdk, mcp, jjCli: false };
   const overrides = { providers: { jj: { sdk, mcp } } };
-  const app = register(omp, { vcs: "jj", jjCli: false, actions: ["snapshot"] }, overrides);
+  const app = register(
+    omp,
+    { vcs: "jj", jjCli: false, actions: ["snapshot"] },
+    overrides,
+  );
   return { app, acquire: (ctx, parent) => workspace(ctx, parent, options) };
 }
 ```

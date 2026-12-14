@@ -209,7 +209,8 @@ let jj = true;
 try {
   execFileSync("jj", ["--version"], { stdio: "ignore" });
 } catch {
-  if (process.env.DELIVERY_REQUIRE_JJ === "1") throw new Error("JJ required for integration tests");
+  if (process.env.DELIVERY_REQUIRE_JJ === "1")
+    throw new Error("JJ required for integration tests");
   jj = false;
 }
 test(

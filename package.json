@@ -11,6 +11,8 @@
     "check": "node scripts/check.js && npm test",
     "publish:packages": "node scripts/publish.js --dry-run",
     "publish:packages:yes": "node scripts/publish.js --yes",
-    "test:packages": "node scripts/test-packages.js"
+    "test:packages": "node scripts/test-packages.js",
+    "format": "npx --yes prettier@3.8.1 --write .",
+    "format:check": "npx --yes prettier@3.8.1 --check ."
   }
 }

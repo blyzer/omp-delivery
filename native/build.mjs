@@ -8,7 +8,8 @@ const lib = {
   linux: "libdelivery_native.so",
   darwin: "libdelivery_native.dylib",
 }[process.platform];
-if (!lib) throw new Error("Native build currently supports Linux, Windows and macOS");
+if (!lib)
+  throw new Error("Native build currently supports Linux, Windows and macOS");
 execFileSync(
   "cargo",
   ["build", "--release", "--locked", "--target-dir", "target"],

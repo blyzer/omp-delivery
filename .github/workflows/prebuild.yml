@@ -3,14 +3,17 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['native/**', '.github/actions/build-native/**', '.github/workflows/prebuild.yml']
+    paths:
+      - "native/**"
+      - ".github/actions/build-native/**"
+      - ".github/workflows/prebuild.yml"
   pull_request:
     paths:
-      - '.github/workflows/prebuild.yml'
-      - '.github/actions/build-native/**'
-      - 'native/prebuilt.mjs'
-      - 'native/test-selection.mjs'
-      - 'tests/prebuilt.test.js'
+      - ".github/workflows/prebuild.yml"
+      - ".github/actions/build-native/**"
+      - "native/prebuilt.mjs"
+      - "native/test-selection.mjs"
+      - "tests/prebuilt.test.js"
 permissions:
   contents: read
 jobs:
@@ -39,7 +42,7 @@ jobs:
       - run: npm ci --offline --ignore-scripts
       - uses: ./.github/actions/build-native
         with:
-          save-cache: 'false'
+          save-cache: "false"
       - name: Verify installation and provider selection
         shell: bash
         run: |

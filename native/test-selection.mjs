@@ -14,7 +14,9 @@ if (!dir) {
   try {
     for (const file of ["index.js", "delivery.node"])
       copyFileSync(new URL(file, import.meta.url), join(temp, file));
-    execFileSync(process.execPath, [process.argv[1], temp], { stdio: "inherit" });
+    execFileSync(process.execPath, [process.argv[1], temp], {
+      stdio: "inherit",
+    });
   } finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
   }
@@ -34,7 +36,10 @@ if (!dir) {
     try {
       if (expected === undefined) {
         await assert.rejects(app.capabilities({ cwd }), /absolute OMP install/);
-        await assert.rejects(app.invoke("snapshot", {}, { cwd }), /absolute OMP install/);
+        await assert.rejects(
+          app.invoke("snapshot", {}, { cwd }),
+          /absolute OMP install/,
+        );
         return;
       }
       const routes = await app.capabilities({ cwd });
