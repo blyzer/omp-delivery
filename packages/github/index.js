@@ -37,6 +37,7 @@ export function route(config, op) {
     };
   if (pin === "https") return { route: op === "pull" ? "missing" : "https" };
   if (config.mcp?.[op]) return { route: "mcp" };
+  if (op === "reviews") return { route: "https" };
   if (cliAllowed) return { route: "cli" };
   return { route: op === "pull" ? "missing" : "https" };
 }

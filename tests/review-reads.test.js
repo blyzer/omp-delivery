@@ -159,3 +159,25 @@ test("GitHub Enterprise reviews use REST without implicit CLI or credentials", a
     },
   );
 });
+
+test("a disabled review operation never opens the checkout", async (t) => {
+  for (const [forge, host, action, repo] of cases) {
+    const app = delivery(
+      {
+        forge,
+        host,
+        repo,
+        actions: [action],
+        root: cwd,
+        routes: { [forge]: { [action]: "disabled" } },
+      },
+      { git: () => assert.fail("disabled operation opened checkout") },
+    );
+    t.after(() => app.close());
+    assert.equal((await app.capabilities({ cwd }))[forge][action], "disabled");
+    await assert.rejects(
+      app.invoke(action, { pr: 7 }, { cwd }),
+      /Disabled operation/,
+    );
+  }
+});
