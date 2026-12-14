@@ -126,7 +126,10 @@ export function delivery(options, overrides = {}) {
   check(Array.isArray(c.actions), "actions must be a list");
   const actions = new Set(c.actions);
   if (c.protectPR)
-    check(c.forge === "github", "PR interception currently requires GitHub");
+    check(
+      ["github", "gitlab"].includes(c.forge),
+      "PR interception currently requires GitHub or GitLab",
+    );
   const needsForge =
     [...actions].some(
       (a) =>
@@ -325,9 +328,58 @@ export function delivery(options, overrides = {}) {
       verification === "runner" ? overrides.checkRunner : undefined,
     );
   }
+  // `glab mr create` (alias `new`) inside one shell segment. The segment
+  // runs up to the next separator, so its flags can be inspected.
+  const glabCreate =
+    /(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:\S*\/)?glab(?:\.exe)?\s+((?:[^;&|()\n]*?\s)?mr\s+(?:create|new)\b[^;&|()\n]*)/gi;
+  // A GitLab project named by -R/--repo, as glab accepts it: path,
+  // host/path or URL. Anything glab would expand (variables, command
+  // substitution, globs) cannot be checked and is refused.
+  function glabRepo(segment) {
+    const found = [
+      ...segment.matchAll(
+        /(?:^|\s)(?:-R|--repo)(?:=|\s+)(?:"([^"]*)"|'([^']*)'|(\S+))/g,
+      ),
+    ].map((m) => m[1] ?? m[2] ?? m[3]);
+    if (/(?:^|\s)-R\S/.test(segment)) return null;
+    return found.length === 1 ? found[0] : null;
+  }
+  function pinnedGitLab(value) {
+    if (value == null || /[$`*?[\]{}~\\]/.test(value)) return false;
+    const host = c.host;
+    const name = value.replace(/\.git$/, "").replace(/\/+$/, "");
+    return (
+      name === host + "/" + c.repo ||
+      name === "https://" + host + "/" + c.repo ||
+      (host === "gitlab.com" &&
+        name === c.repo &&
+        !process.env.GITLAB_HOST &&
+        !process.env.GL_HOST)
+    );
+  }
   const guard = c.protectPR
     ? async (event, ctx) => {
         const input = event.input ?? {};
+        if (c.forge === "gitlab") {
+          if (event.toolName !== "bash") return;
+          const creates = [...String(input.command ?? "").matchAll(glabCreate)];
+          if (!creates.length) return;
+          try {
+            for (const [, segment] of creates)
+              check(
+                pinnedGitLab(glabRepo(segment)),
+                "Pass -R with the pinned GitLab project " +
+                  c.host +
+                  "/" +
+                  c.repo,
+              );
+            scope(ctx);
+            await target(ctx);
+          } catch (e) {
+            return { block: true, reason: e.message };
+          }
+          return;
+        }
         if (
           event.toolName === "bash" &&
           /(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:\S*\/)?gh(?:\.exe)?\s+(?:(?:-R|--repo)\s+\S+\s+|--repo=\S+\s+)?pr\s+create\b/i.test(

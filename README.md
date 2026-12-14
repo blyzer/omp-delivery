@@ -80,7 +80,7 @@ Evidence lives under `~/.omp/delivery-evidence` by default. The latest record pe
 
 ## Target protection
 
-`protectPR: true` installs a GitHub creation hook. It requires an explicit pinned destination and agreement between origin fetch and push URLs. A mismatch or unavailable origin blocks the covered tool. Ordinary Bash invocations of gh pr create are directed to the checked tool. The hook applies to the host session, so scope it to a specific project. It cannot intercept every script, API call, later hook rewrite, push or external CLI. GitLab and other forges have read-side target validation only. This is not a general permission system.
+`protectPR: true` installs a pull or merge request creation hook for GitHub or GitLab. It requires an explicit pinned destination and agreement between origin fetch and push URLs. A mismatch or unavailable origin blocks the covered tool. On GitHub, ordinary Bash invocations of gh pr create are directed to the checked tool. On GitLab, a Bash `glab mr create` (or `glab mr new`) is allowed only when it passes exactly one `-R`/`--repo` naming the pinned project, as `host/group/project`, an `https://` URL, or a bare path on gitlab.com when `GITLAB_HOST` is unset. Values glab would expand, such as variables or command substitution, are refused. The hook applies to the host session, so scope it to a specific project. It cannot intercept every script, API call (including `glab api`), later hook rewrite, push or external CLI. Bitbucket, Forgejo and Azure have read-side target validation only, and enabling `protectPR` for them is an error. This is not a general permission system.
 
 ## Pipelines and replacement
 

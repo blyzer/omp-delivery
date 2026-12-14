@@ -85,6 +85,84 @@ test("protect only the pinned fork, including when gh prefers upstream", async (
   assert.ok((await guard("fork/r")).block);
   assert.equal(delivery({ actions: [] }).guard, null);
 });
+test("protect GitLab merge requests to the pinned project only", async (t) => {
+  const { cwd, config, git } = repo(t);
+  git("remote", "set-url", "origin", "https://gitlab.com/fork/r.git");
+  const app = delivery({
+    ...config,
+    forge: "gitlab",
+    actions: [],
+    protectPR: true,
+  });
+  const run = (command) =>
+    app.guard({ toolName: "bash", input: { command } }, { cwd });
+  for (const command of [
+    "glab mr create --fill",
+    "glab mr new --fill",
+    "glab -R parent/r mr create --fill",
+    "glab mr create -R parent/r --fill",
+    "glab mr create -R fork/r -R parent/r",
+    "glab mr create -Rfork/r",
+    "glab mr create -R $REPO",
+    'glab mr create -R "$(echo fork/r)"',
+    "git push && GITLAB_TOKEN=x /usr/bin/glab mr create",
+    "glab mr create -R fork/r --fill; glab mr create --fill",
+    "glab mr create -R https://gitlab.com/parent/r",
+  ])
+    assert.ok((await run(command))?.block, command);
+  for (const command of [
+    "glab mr create -R fork/r --fill",
+    "glab mr create --repo=gitlab.com/fork/r",
+    "glab mr create --repo 'https://gitlab.com/fork/r.git' --fill",
+    "glab -R fork/r mr new",
+    "glab mr list",
+    "gh pr create --fill",
+    "echo glab",
+  ])
+    assert.equal(await run(command), undefined, command);
+  assert.equal(
+    await app.guard(
+      { toolName: "github", input: { op: "pr_create", repo: "x/y" } },
+      { cwd },
+    ),
+    undefined,
+  );
+  git(
+    "remote",
+    "set-url",
+    "--push",
+    "origin",
+    "https://gitlab.com/parent/r.git",
+  );
+  assert.ok((await run("glab mr create -R fork/r")).block);
+  const hosted = delivery({
+    ...config,
+    forge: "gitlab",
+    host: "gitlab.example",
+    actions: [],
+    protectPR: true,
+  });
+  git("remote", "set-url", "origin", "https://gitlab.example/fork/r.git");
+  git(
+    "remote",
+    "set-url",
+    "--push",
+    "origin",
+    "https://gitlab.example/fork/r.git",
+  );
+  const onHost = (command) =>
+    hosted.guard({ toolName: "bash", input: { command } }, { cwd });
+  assert.ok((await onHost("glab mr create -R fork/r")).block);
+  assert.equal(
+    await onHost("glab mr create -R gitlab.example/fork/r"),
+    undefined,
+  );
+  assert.throws(
+    () =>
+      delivery({ ...config, forge: "bitbucket", actions: [], protectPR: true }),
+    /GitHub or GitLab/,
+  );
+});
 test("identity and time-bounded reuse require a live matching pull", async (t) => {
   const { cwd, config, git } = repo(t);
   let ci = "passed",
