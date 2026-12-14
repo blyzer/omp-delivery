@@ -5,9 +5,13 @@ export function positive(x) {
   check(Number.isSafeInteger(x) && x > 0, "Expected a positive integer");
   return x;
 }
+// An opaque pagination token: 1 to 512 visible ASCII characters. Callers
+// percent-encode it into a single query value, so it cannot add parameters.
+export const cursorPattern = "^[\\x21-\\x7E]{1,512}$";
+const cursorRegex = new RegExp(cursorPattern);
 export function cursor(x) {
   check(
-    typeof x === "string" && /^[A-Za-z0-9._~+/=-]{1,512}$/.test(x),
+    typeof x === "string" && cursorRegex.test(x),
     "Expected an opaque cursor token",
   );
   return x;

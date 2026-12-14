@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { delivery } from "omp-delivery-core";
 import { register } from "omp-delivery-omp";
 import { fromMcp } from "omp-delivery-github";
+import { cursorPattern } from "omp-delivery-contracts";
 
 const cwd = process.cwd();
 const cases = [
@@ -290,12 +291,32 @@ test("Bitbucket activity follows a cursor token without requesting the next link
 
   await app.invoke("activity", { pr: 7 }, ctx);
   await app.invoke("activity", { pr: 7, cursor: "aBc-12_x.~+/=" }, ctx);
+  // Separators stay inside the single ctx value instead of adding parameters.
+  await app.invoke("activity", { pr: 7, cursor: "a&page=9#b?c/../d" }, ctx);
   assert.deepEqual(seen, [
     base + "page=1",
-    base + "ctx=" + encodeURIComponent("aBc-12_x.~+/="),
+    base + "ctx=aBc-12_x.~%2B%2F%3D",
+    base + "ctx=a%26page%3D9%23b%3Fc%2F..%2Fd",
   ]);
+  for (const href of seen.slice(1)) {
+    const url = new URL(href);
+    assert.equal(url.origin, "https://api.bitbucket.org");
+    assert.equal(
+      url.pathname,
+      "/2.0/repositories/team/fork/pullrequests/7/activity",
+    );
+    assert.deepEqual([...url.searchParams.keys()], ["pagelen", "ctx"]);
+  }
 
-  for (const cursor of ["", "a b", "a&page=9", "a#b", "x".repeat(513), 5, null])
+  for (const cursor of [
+    "",
+    "a b",
+    "a\nb",
+    "caf\u00e9",
+    "x".repeat(513),
+    5,
+    null,
+  ])
     await assert.rejects(
       app.invoke("activity", { pr: 7, cursor }, ctx),
       /opaque cursor/,
@@ -304,7 +325,7 @@ test("Bitbucket activity follows a cursor token without requesting the next link
     app.invoke("activity", { pr: 7, page: 2, cursor: "abc" }, ctx),
     /either page or cursor/,
   );
-  assert.equal(seen.length, 2);
+  assert.equal(seen.length, 3);
 });
 
 test("only Bitbucket activity accepts a cursor", async (t) => {
@@ -370,6 +391,6 @@ test("OMP advertises an optional cursor for Bitbucket activity only", (t) => {
   assert.deepEqual(tool.parameters.cursor.optional.string, {
     minLength: 1,
     maxLength: 512,
-    pattern: "^[A-Za-z0-9._~+/=-]+$",
+    pattern: cursorPattern,
   });
 });

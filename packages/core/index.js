@@ -8,6 +8,7 @@ import {
   prSchema,
   positive,
   cursor,
+  cursorPattern,
 } from "omp-delivery-contracts";
 export { vcsResolver } from "./discovery.js";
 import { validateRoutes, verificationRoute } from "./routing.js";
@@ -57,7 +58,7 @@ const cursorPR = {
       type: "string",
       minLength: 1,
       maxLength: 512,
-      pattern: "^[A-Za-z0-9._~+/=-]+$",
+      pattern: cursorPattern,
     },
   },
 };
