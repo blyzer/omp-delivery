@@ -127,7 +127,10 @@ export function delivery(options, overrides = {}) {
   check(Array.isArray(c.actions), "actions must be a list");
   const actions = new Set(c.actions);
   if (c.protectPR)
-    check(c.forge === "github", "PR interception currently requires GitHub");
+    check(
+      ["github", "gitlab"].includes(c.forge),
+      "PR interception currently requires GitHub or GitLab",
+    );
   const needsForge =
     [...actions].some(
       (a) =>
@@ -326,9 +329,67 @@ export function delivery(options, overrides = {}) {
       verification === "runner" ? overrides.checkRunner : undefined,
     );
   }
+  // `glab mr create` (alias `new`) anywhere in a shell segment, so that
+  // `env`, `command`, backticks and `bash -c` forms are seen too. A segment
+  // runs up to the next separator, so its flags can be inspected.
+  const glabCreate =
+    /(?:^|[^\w.-])glab(?:\.exe)?\s+((?:[^;&|()\n]*?\s)?mr\s+(?:create|new)\b[^;&|()\n]*)/gi;
+  // The project named by -R/--repo. pflag lets the last -R win and accepts
+  // clustered short flags such as -yR, so every token that could set the
+  // repository is counted, and only a lone -R VALUE, --repo VALUE or
+  // --repo=VALUE is accepted.
+  function glabRepo(segment) {
+    const tokens = segment.trim().split(/\s+/);
+    const flags = tokens
+      .map((token, i) => [token, i])
+      .filter(
+        ([token]) => /^-[^-]*R/.test(token) || /^--repo(?:=|$)/.test(token),
+      );
+    if (flags.length !== 1) return null;
+    const [[token, i]] = flags;
+    const value =
+      token === "-R" || token === "--repo"
+        ? tokens[i + 1]
+        : token.startsWith("--repo=")
+          ? token.slice(7)
+          : null;
+    return value?.replace(/^(["'])(.*)\1$/, "$2") ?? null;
+  }
+  // Only a full https URL is accepted. glab may read a bare or host-prefixed
+  // path with three or more parts as host/owner/repo, and GITLAB_HOST can
+  // redirect a bare path, so those forms cannot be checked from here.
+  // Anything glab would expand (variables, substitution, globs) is refused.
+  function pinnedGitLab(value) {
+    if (value == null || /[$`*?[\]{}~\\"']/.test(value)) return false;
+    const name = value.replace(/\/+$/, "").replace(/\.git$/, "");
+    return name === "https://" + c.host + "/" + c.repo;
+  }
   const guard = c.protectPR
     ? async (event, ctx) => {
         const input = event.input ?? {};
+        if (c.forge === "gitlab") {
+          if (event.toolName !== "bash") return;
+          // Join continued lines so flags after a trailing backslash count.
+          const command = String(input.command ?? "").replace(/\\\r?\n/g, " ");
+          const creates = [...command.matchAll(glabCreate)];
+          if (!creates.length) return;
+          try {
+            for (const [, segment] of creates)
+              check(
+                pinnedGitLab(glabRepo(segment)),
+                "Pass -R https://" +
+                  c.host +
+                  "/" +
+                  c.repo +
+                  " to glab mr create",
+              );
+            scope(ctx);
+            await target(ctx);
+          } catch (e) {
+            return { block: true, reason: e.message };
+          }
+          return;
+        }
         if (
           event.toolName === "bash" &&
           /(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:\S*\/)?gh(?:\.exe)?\s+(?:(?:-R|--repo)\s+\S+\s+|--repo=\S+\s+)?pr\s+create\b/i.test(
