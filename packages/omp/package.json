@@ -22,6 +22,14 @@
     "omp-delivery-core": "0.1.0",
     "omp-delivery-contracts": "0.1.0"
   },
+  "peerDependencies": {
+    "@oh-my-pi/pi-coding-agent": ">=19.2.1 <20"
+  },
+  "peerDependenciesMeta": {
+    "@oh-my-pi/pi-coding-agent": {
+      "optional": true
+    }
+  },
   "omp": {
     "extensions": [
       "./index.js"

@@ -4,7 +4,7 @@ An opt-in set of delivery checks for Oh My Pi. Run with standalone OMP, through 
 
 ## Quick start
 
-Use a recent Bun for OMP and Node 22+ for the portable npm workspace. From the extracted repository run
+Supported OMP releases are 19.2.1 through the latest 19.x (CI tests 19.2.1 and 19.6.1); the `omp` and `fabric` packages declare this as an optional peer dependency. Use a recent Bun for OMP and Node 22+ for the portable npm workspace. From the extracted repository run
 
 ```sh
 npm ci --offline --ignore-scripts
