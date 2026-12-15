@@ -135,4 +135,16 @@ test("adapters report draft and approval for readiness checks", async () => {
   );
   assert.deepEqual([on.draft, on.approved], [true, false]);
   assert.ok(urls.at(-1).endsWith("/merge_requests/1/approvals"));
+  // A refused approvals read leaves approval unknown but still reports the MR.
+  const refused = {
+    fetch: async (url) =>
+      url.pathname.endsWith("/approvals")
+        ? new Response("{}", { status: 403 })
+        : Response.json(reply[url.pathname]),
+  };
+  const partial = await gitlab({ repo, readinessChecks: ["approval"] }).pull(
+    { pr: 1 },
+    refused,
+  );
+  assert.deepEqual([partial.open, partial.approved], [true, undefined]);
 });
