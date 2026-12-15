@@ -6,12 +6,17 @@
  *   node scripts/publish.js --dry-run   # default; packs and validates only
  *   node scripts/publish.js --yes       # real publish (requires NODE_AUTH_TOKEN / NPM_TOKEN)
  *
+ * A real publish also requires HEAD to carry the tag v<version>, every
+ * package to share that version, and internal dependencies to pin it.
+ * In GitHub Actions a real publish adds npm provenance.
+ *
  * Auth: set NODE_AUTH_TOKEN (or NPM_TOKEN) to an npmjs automation/granular token.
  * omppackages.com is a catalog over registry.npmjs.org — not a separate registry.
  */
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { releaseProblems } from "./release-check.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const REGISTRY = "https://registry.npmjs.org/";
@@ -71,6 +76,17 @@ if (!dryRun && !token) {
   );
 }
 
+const tags = spawnSync("git", ["tag", "--points-at", "HEAD"], {
+  cwd: ROOT,
+  encoding: "utf8",
+})
+  .stdout?.split("\n")
+  .map((tag) => tag.trim())
+  .filter(Boolean);
+const problems = releaseProblems(ROOT, { tags, requireTag: !dryRun });
+if (problems.length) fail(["Release check failed:", ...problems].join("\n"));
+const provenance = !dryRun && process.env.GITHUB_ACTIONS === "true";
+
 console.log(`Registry: ${REGISTRY}`);
 console.log(`Mode: ${dryRun ? "dry-run" : "publish"}`);
 console.log(`Auth: ${token ? "token present" : "none"}`);
@@ -108,6 +124,7 @@ for (const dir of PUBLISH_ORDER) {
     REGISTRY,
   ];
   if (dryRun) publishArgs.push("--dry-run");
+  if (provenance) publishArgs.push("--provenance");
 
   console.log(`\n→ ${pkg.name}@${pkg.version}`);
   const out = run(publishArgs, pkgPath, env);

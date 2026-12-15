@@ -22,7 +22,7 @@ Run `npm run test:packages` to build and install local tarballs offline in a tem
 
 Git works with the entry point alone. For JJ or a forge, install the corresponding adapter (for example, `omp-delivery-jj` or `omp-delivery-github`) in the same dependency tree as core. The workspace setup above links all adapters.
 
-From this repo, `npm run publish:packages` dry-runs a publish; `npm run publish:packages:yes` publishes when `NODE_AUTH_TOKEN` or `NPM_TOKEN` is set. The Publish workflow mirrors that via the `NPM_TOKEN` GitHub Actions secret.
+From this repo, `npm run publish:packages` dry-runs a publish; `npm run publish:packages:yes` publishes when `NODE_AUTH_TOKEN` or `NPM_TOKEN` is set. The Publish workflow mirrors that via the `NPM_TOKEN` GitHub Actions secret. Both refuse a real publish unless HEAD carries the tag `v<version>`, every package shares the root version and internal dependencies pin it exactly; the workflow also requires being run from that tag and adds npm provenance. The Git `version` action ([versioning](docs/versioning.md)) suggests the next version.
 
 Keep the workspace and its linked packages together for local development. Select **one** entry point, either `packages/omp/index.js` for OMP tools or `packages/fabric/index.js` for a Fabric provider. Configure the absolute entry path in OMP's extensions list or start a session with the command below. Use a trusted private config outside the repository being analyzed. Edit the example's root and repository before enabling writes or verification.
 

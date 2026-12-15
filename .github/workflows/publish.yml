@@ -8,23 +8,39 @@ on:
         default: true
 permissions:
   contents: read
+concurrency:
+  group: publish
+  cancel-in-progress: false
+env:
+  NODE_VERSION: "24"
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           registry-url: https://registry.npmjs.org
+      - name: Require a release tag for a real publish
+        if: ${{ !inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "Run a real publish from a v<version> tag, not $GITHUB_REF_NAME." >&2
+            exit 1
+          fi
       - run: npm ci --offline --ignore-scripts
       - run: npm run check
       - run: npm run test:packages
       - name: Publish packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "$DRY_RUN" = "true" ]; then
             node scripts/publish.js --dry-run
           else
             node scripts/publish.js --yes
