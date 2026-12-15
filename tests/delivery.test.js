@@ -151,6 +151,11 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     `glab mr create -R ${pinned} --target-project parent/r`,
     `glab mr create -R ${pinned} --target-project=123`,
     `glab mr create -R ${pinned} --recover`,
+    // glab api can open a merge request without -R.
+    "glab api projects/fork%2Fr/merge_requests -f source_branch=x -f target_branch=main",
+    "glab api -X POST projects/123/merge_requests --input mr.json",
+    "glab api graphql -f query='mutation { mergeRequestCreate(input: {}) { errors } }'",
+    "'glab' api --method=POST projects/1/merge_requests",
     // Wrappers and substitutions are still seen.
     `"glab" mr create -R ${pinned}`,
     "gl\\ab mr create -R https://gitlab.com/parent/r",
@@ -172,6 +177,9 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     // --head only picks the source project; the target stays -R.
     `glab mr create -R ${pinned} --head https://gitlab.com/other/r`,
     "glab mr list",
+    "glab api projects/fork%2Fr/merge_requests",
+    "glab api -X GET projects/fork%2Fr/merge_requests -f state=opened",
+    "glab api projects/fork%2Fr/merge_requests/3/notes -f body=hi",
     "gh pr create --fill",
     "echo glab",
     "myglab mr create",
