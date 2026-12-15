@@ -54,4 +54,5 @@ The hook applies to the host session, so scope it to a specific project. It is n
 
 - a command name held in a variable (`$G pr create`) or produced by substitution (`$(which gh)`)
 - shell aliases, functions and scripts
+- a GraphQL query read from a file (`gh api graphql -F query=@q.graphql`, or the same with `glab api`), since only a query written in the command is checked for `createPullRequest` or `mergeRequestCreate`
 - API calls made by other clients, later hook rewrites, pushes or other CLIs
