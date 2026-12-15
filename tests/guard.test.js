@@ -176,6 +176,28 @@ test("each forge's guard blocks what can open a request elsewhere, and only that
       ["parallel --rpl 'QQ s/x//' gh pr QQ ::: create", 1],
       ["PARALLEL='-I QQ' parallel gh pr QQ ::: create", 1],
       ["echo create | sem -I X gh pr X", 1],
+      // Placeholders behind wrapper options, in nested runners, and from
+      // separators, replacement options and PARALLEL set elsewhere.
+      ["echo gh | xargs -I X nice -n 5 X pr create", 1],
+      ["echo gh | xargs -I X timeout -s KILL 5 X pr create", 1],
+      ["echo gh | xargs -I X sudo -u root X pr create", 1],
+      ["echo gh | xargs -I X env -C /tmp X pr create", 1],
+      ["echo gh | xargs -I X taskset -c 0 X pr create", 1],
+      ["echo gh | parallel nice -n 5 {} pr create", 1],
+      ["echo create | xargs -I X find . -exec gh pr X \;", 1],
+      ["echo gh | xargs -I X parallel X pr create ::: 1", 1],
+      ["parallel --arg-sep QQ gh pr QQ create", 1],
+      ["echo create | parallel -I X -l X gh pr X", 1],
+      ["echo create | parallel --rpl 'QQ(\\d) s/x//' gh pr QQ1", 1],
+      ["echo create | parallel --er QQ gh pr QQ", 1],
+      ["PARALLEL='-I QQ' bash -c 'echo create | parallel gh pr QQ'", 1],
+      ["export PARALLEL='-I QQ'; echo create | parallel gh pr QQ", 1],
+      // GNU parallel's own options are known.
+      ["echo 1 | parallel --plus gh pr view {}", 0],
+      ["echo 1 | parallel --header : --csv gh pr view {}", 0],
+      ["echo 1 | parallel --resume --joblog j --wd /tmp gh pr view {}", 0],
+      ["echo 1 | parallel -s 100 -x -l 2 gh pr view {}", 0],
+      ["echo x | xargs -I X nice -n 5 echo X", 0],
       // Placeholders reach scripts and quoted commands.
       ["echo create | xargs -I X sh -c 'gh pr X'", 1],
       ["echo gh | xargs -I X sh -c 'X pr create'", 1],

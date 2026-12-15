@@ -303,6 +303,8 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish", "su"]);
 // Programs the guard reads, and those that can start them.
 const TOOLS = new Set(["gh", "glab", "tea", "az", "git"]);
 const PYTHON = /^(?:python[\d.]*w?|py)$/;
+import { parallelLongs, parallelShorts } from "./parallel-options.js";
+
 // Programs that run another program with words they fill in.
 const RUNNERS = new Set(["xargs", "parallel", "sem", "find", "rush", "xe"]);
 // Placeholders that cannot be known: every word may be one.
@@ -338,84 +340,52 @@ const XARGS = {
   },
 };
 const PARALLEL = {
-  valued: "aCdEIjLnNPS",
-  optional: "il",
-  flags: "0gkmpqrtuvX",
+  ...parallelShorts,
   nextOptional: true,
-  longs: Object.fromEntries([
-    ...[
-      "arg-file",
-      "arg-sep",
-      "arg-file-sep",
-      "basefile",
-      "block",
-      "block-size",
-      "colsep",
-      "delay",
-      "delimiter",
-      "env",
-      "halt",
-      "jobs",
-      "joblog",
-      "limit",
-      "load",
-      "max-args",
-      "max-replace-args",
-      "memfree",
-      "nice",
-      "results",
-      "retries",
-      "return",
-      "rpl",
-      "sshlogin",
-      "sshloginfile",
-      "tag-string",
-      "tagstring",
-      "termseq",
-      "timeout",
-      "tmpdir",
-      "transferfile",
-      "workdir",
-      "id",
-    ].map((n) => [n, "v"]),
-    ...["replace", "max-lines", "eof"].map((n) => [n, "o"]),
-    ...[
-      "bar",
-      "bg",
-      "citation",
-      "dry-run",
-      "eta",
-      "fg",
-      "group",
-      "help",
-      "keep-order",
-      "lb",
-      "line-buffer",
-      "linebuffer",
-      "no-run-if-empty",
-      "null",
-      "pipe",
-      "pipe-part",
-      "plain",
-      "progress",
-      "quote",
-      "semaphore",
-      "shuf",
-      "tag",
-      "ungroup",
-      "verbose",
-      "version",
-      "will-cite",
-      "xargs",
-    ].map((n) => [n, "f"]),
+  longs: parallelLongs,
+  // Options that load more options or define replacement strings the guard
+  // cannot read: every word may then be a placeholder.
+  any: new Set([
+    "J",
+    "profile",
+    "U",
+    "er",
+    "extensionreplace",
+    "bnr",
+    "basenamereplace",
+    "dnr",
+    "dirnamereplace",
+    "bner",
+    "basenameextensionreplace",
+    "seqreplace",
+    "slotreplace",
+    "parens",
+    "template",
+    "tmpl",
   ]),
 };
-// The placeholder an option sets, from its name and value.
-function holderOf(name, value) {
-  if (name === "I" || name === "J") return value;
-  if (name === "i" || name === "replace") return value || "{}";
-  if (name === "rpl") return String(value ?? "").split(/\s/)[0];
+// The placeholder an option sets, from its name and value: a string, ""
+// for one that cannot be read, or undefined for none.
+function holderOf(spec, name, value) {
+  if (spec.any?.has(name)) return "";
+  if (["I", "J"].includes(name)) return value ?? "";
+  if (["i", "replace"].includes(name)) return value || "{}";
+  if (["arg-sep", "argsep", "arg-file-sep", "argfilesep"].includes(name))
+    return value ?? "";
+  // --rpl 'TAG perl': a tag with a pattern, such as QQ(\d), matches more
+  // than its text, so only the text before the pattern is kept.
+  if (name === "rpl") return String(value ?? "").split(/\s|\(/)[0];
   return undefined;
+}
+// A value Getopt::Long takes from the next word for an optional option.
+const numeric = (text) =>
+  /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(text);
+function nextValue(spec, words, i, name) {
+  const next = words[i + 1];
+  if (!spec.nextOptional || !next || next.text.startsWith("-")) return false;
+  const kind = spec.longs[name];
+  if (spec.numeric?.includes(name) || kind === "n") return numeric(next.text);
+  return true;
 }
 // Read a runner's options from words[at + 1]. Returns { start, holders }:
 // where its command starts, and its placeholders, or ANY when an option is
@@ -449,18 +419,18 @@ function runnerOptions(spec, words, at) {
         continue;
       }
       const kind = spec.longs[found[0]];
-      if (kind === "v") add(holderOf(found[0], value ?? words[++i]?.text));
-      else if (kind === "o") {
-        let v = value;
-        if (
-          v === undefined &&
-          spec.nextOptional &&
-          words[i + 1] &&
-          !words[i + 1].text.startsWith("-")
-        )
-          v = words[++i].text;
-        add(holderOf(found[0], v));
-      }
+      if (kind === "v")
+        add(holderOf(spec, found[0], value ?? words[++i]?.text));
+      else if (kind === "o" || kind === "n")
+        add(
+          holderOf(
+            spec,
+            found[0],
+            value ??
+              (nextValue(spec, words, i, found[0]) ? words[++i].text : ""),
+          ),
+        );
+      else add(holderOf(spec, found[0]));
       continue;
     }
     if (t.length > 1 && t.startsWith("-")) {
@@ -468,59 +438,64 @@ function runnerOptions(spec, words, at) {
         const c = t[k];
         const attached = t.slice(k + 1);
         if (spec.valued.includes(c)) {
-          add(holderOf(c, attached || words[++i]?.text));
+          add(holderOf(spec, c, attached || words[++i]?.text));
           break;
         }
         if (spec.optional.includes(c)) {
-          let v = attached;
-          if (
-            !v &&
-            spec.nextOptional &&
-            words[i + 1] &&
-            !words[i + 1].text.startsWith("-")
-          )
-            v = words[++i].text;
-          add(holderOf(c, v));
+          add(
+            holderOf(
+              spec,
+              c,
+              attached || (nextValue(spec, words, i, c) ? words[++i].text : ""),
+            ),
+          );
           break;
         }
         if (!spec.flags.includes(c)) any = true;
+        else add(holderOf(spec, c));
       }
       continue;
     }
     break;
   }
-  return { starts: [i], holders: any ? ANY : holders };
+  return { first: i, holders: any ? ANY : holders };
 }
-// The runners in a command's words: where each starts its command, and
-// its placeholders. find runs the word after each -exec; rush and xe are
+// The runners in a command's words, each with where its command starts
+// (`first`) and its placeholders, plus every index where a runner's
+// command starts. find runs the word after each -exec; rush and xe are
 // read with any option unknown.
 function runners(words, parallelEnv) {
-  const out = [];
+  const found = [];
+  const starts = new Set();
+  const execs = [];
+  for (let k = 0; k < words.length; k++)
+    if (/^-(?:exec|execdir|ok|okdir)$/.test(words[k].text)) execs.push(k + 1);
   for (let j = 0; j < words.length; j++) {
     if (words[j].dynamic) continue;
     const name = base(words[j].text);
     if (!RUNNERS.has(name)) continue;
+    let r;
     if (name === "find") {
-      const starts = [];
-      for (let k = j + 1; k < words.length; k++)
-        if (/^-(?:exec|execdir|ok|okdir)$/.test(words[k].text))
-          starts.push(k + 1);
-      out.push({ at: j, starts, holders: ["{}"] });
-    } else if (name === "xargs")
-      out.push({ at: j, ...runnerOptions(XARGS, words, j) });
+      const later = execs.find((k) => k > j);
+      r = { first: later ?? Infinity, holders: ["{}"] };
+    } else if (name === "xargs") r = runnerOptions(XARGS, words, j);
     else if (name === "parallel" || name === "sem") {
-      const r = runnerOptions(PARALLEL, words, j);
-      out.push({ at: j, ...r, holders: parallelEnv ? ANY : r.holders });
-    } else {
-      const r = runnerOptions(
-        { valued: "", optional: "", flags: "", longs: {} },
-        words,
-        j,
-      );
-      out.push({ at: j, starts: r.starts, holders: ANY });
-    }
+      r = runnerOptions(PARALLEL, words, j);
+      if (parallelEnv) r.holders = ANY;
+    } else
+      r = {
+        first: runnerOptions(
+          { valued: "", optional: "", flags: "", longs: {} },
+          words,
+          j,
+        ).first,
+        holders: ANY,
+      };
+    found.push({ at: j, ...r });
+    if (name !== "find") starts.add(r.first);
   }
-  return out;
+  for (const k of execs) if (found.some((r) => r.at < k)) starts.add(k);
+  return { found, starts };
 }
 // Programs that only run the next one, with their options.
 const PASSING = new Set([
@@ -531,20 +506,29 @@ const PASSING = new Set([
   "chrt",
   "taskset",
 ]);
-// The index of the program a command starting at `i` runs, past wrappers,
-// their options and values, and assignments.
+// The indexes where the program of a command starting at `i` may stand:
+// past wrappers, their options, values that may belong to an option,
+// numbers and assignments, and the first other word. At most 16 words.
 function programAt(words, i) {
-  while (words[i] && !words[i].dynamic) {
+  const out = [];
+  for (let n = 0; words[i] && n < 16; n++, i++) {
+    out.push(i);
     const t = words[i].text;
-    if (PASSING.has(base(t)) || /^[A-Za-z_]\w*=/.test(t) || /^-/.test(t)) i++;
-    else if (/^\d/.test(t) && PASSING.has(base(words[i - 1]?.text ?? ""))) i++;
-    else break;
+    if (words[i].dynamic) break;
+    const prev = n > 0 ? words[i - 1].text : "";
+    const passes =
+      PASSING.has(base(t)) ||
+      /^[A-Za-z_]\w*=/.test(t) ||
+      t.startsWith("-") ||
+      /^\d/.test(t) ||
+      (/^-[^=]*$/.test(prev) && prev !== "--");
+    if (!passes) break;
   }
-  return i;
+  return out;
 }
 // Placeholders together: ANY if either is.
 function both(a = [], b = []) {
-  return a === ANY || b === ANY ? ANY : [...a, ...b];
+  return a === ANY || b === ANY ? ANY : [...new Set([...a, ...b])];
 }
 // Whether a word holds a placeholder.
 export function holds(text, holders = []) {
@@ -600,11 +584,12 @@ function script(name, args) {
 // a here-document. Text that cannot be read is reported as
 // { program: null }: a program named by a variable is a documented limit,
 // and `overflow` marks text nested too deep or too long to read.
-export function calls(text, depth = 0, steady, outer) {
+export function calls(text, depth = 0, steady, outer, parallelEnv) {
   text = String(text ?? "");
   steady ??= !resets(text);
-  // Placeholders of a runner whose script or command text this is.
-  const parallelEnv = /\bPARALLEL\s*\+?=/.test(text);
+  // PARALLEL anywhere in the text, set, exported or read, may give GNU
+  // parallel options, and placeholders, the guard cannot see.
+  parallelEnv ??= /\bPARALLEL\b/.test(text);
   const out = [];
   const overflow = () =>
     out.push({
@@ -620,7 +605,7 @@ export function calls(text, depth = 0, steady, outer) {
     return out;
   }
   const read = (inner, mark, holders) => {
-    for (const call of calls(inner, depth + 1, steady, holders))
+    for (const call of calls(inner, depth + 1, steady, holders, parallelEnv))
       out.push(
         mark
           ? {
@@ -691,9 +676,10 @@ export function calls(text, depth = 0, steady, outer) {
       });
     // A placeholder of the runner whose script this is, where the program
     // stands, may be any program.
-    const first = programAt(rest, 0);
-    if (outer && rest[first] && holds(rest[first].text, outer))
-      for (const tool of TOOLS) call(tool, first, "args", outer);
+    if (outer)
+      for (const k of programAt(rest, 0))
+        if (holds(rest[k].text, outer))
+          for (const tool of TOOLS) call(tool, k, "args", outer);
     if (program.dynamic)
       out.push({ program: null, args, direct: false, words: rest });
     else out.push({ program: base(program.text), args, direct, words: rest });
@@ -703,11 +689,28 @@ export function calls(text, depth = 0, steady, outer) {
     // that cannot all be checked. A runner's placeholders apply to its own
     // command, and one where that command's program stands may be any
     // program.
-    const found = runners(rest, parallelEnv);
-    const runnerOf = (j) => found.findLast((r) => r.at < j);
-    const programs = new Set(
-      found.flatMap((r) => r.starts.map((k) => programAt(rest, k))),
-    );
+    const { found, starts } = runners(rest, parallelEnv);
+    // A word in nested runners may be filled in by any of them. Built once,
+    // in word order, so long commands stay linear.
+    const enclosing = [];
+    {
+      let k = 0;
+      let acc;
+      for (let j = 0; j < rest.length; j++) {
+        while (k < found.length && found[k].at < j) {
+          const r = found[k++];
+          acc = acc
+            ? {
+                first: Math.min(acc.first, r.first),
+                holders: both(acc.holders, r.holders),
+              }
+            : { first: r.first, holders: both([], r.holders) };
+        }
+        enclosing.push(acc);
+      }
+    }
+    const runnerOf = (j) => enclosing[j];
+    const programs = new Set([...starts].flatMap((k) => programAt(rest, k)));
     for (let j = 0; j < rest.length; j++) {
       const r = runnerOf(j);
       const holders = r ? both(r.holders, outer) : outer;
@@ -756,7 +759,7 @@ export function calls(text, depth = 0, steady, outer) {
     for (let j = 0; j < rest.length; j++)
       if (/\s/.test(rest[j].text)) {
         const r = runnerOf(j);
-        if (r && j >= Math.min(...r.starts))
+        if (r && j >= r.first)
           read(rest[j].text, "args", both(r.holders, outer));
         else read(rest[j].text, "text", outer);
       }
