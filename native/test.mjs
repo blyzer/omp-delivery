@@ -157,7 +157,9 @@ try {
         conflict: false,
       },
     );
-    assert.equal((await inspect("stack"))[0].revision, state.revision);
+    const top = (await inspect("stack"))[0];
+    assert.equal(top.revision, state.revision);
+    assert.deepEqual([top.bookmarks, top.remote], [["delivery-test"], false]);
     await assert.rejects(snapshot, /unsnapshotted/);
     writeFileSync(added, Buffer.alloc(1024 * 1024 + 1));
     await assert.rejects(snapshot, /JJ skipped working files/);
@@ -337,6 +339,51 @@ try {
       recentIds,
     );
     assert.equal(operations[0].id, operation());
+    // Trunk is pushed as main, one PR branch is pushed and one is only
+    // local. The stack is everything above trunk, pushed or not; `remote`
+    // only says which of its changes are on a remote already. The colocated
+    // "git" pseudo-remote counts for neither.
+    const bare = join(parent, mode.slice(2) + "-remote.git");
+    command(parent, "git", "init", "-q", "--bare", bare);
+    runJJ("git", "remote", "add", "upstream", bare);
+    const author = [
+      "--config",
+      "user.name=Example",
+      "--config",
+      "user.email=test@example.org",
+    ];
+    const change = (message, bookmark, parentRev) => {
+      runJJ(...author, "new", parentRev ?? "@", "-m", message);
+      writeFileSync(join(cwd, "example"), message);
+      runJJ(...author, "bookmark", "create", bookmark, "-r", "@");
+    };
+    change("base", "main", "root()");
+    change("pr1", "feat1");
+    change("pr2", "feat2");
+    for (const bookmark of ["main", "feat1"])
+      runJJ(
+        ...author,
+        "git",
+        "push",
+        "--remote",
+        "upstream",
+        "--bookmark",
+        bookmark,
+      );
+    const rows = await inspect("stack");
+    assert.deepEqual(
+      rows
+        .slice(0, 3)
+        .map((row) => [row.summary, row.bookmarks, row.remote, row.trunk]),
+      [
+        ["pr2", ["feat2"], false, false],
+        ["pr1", ["feat1"], true, false],
+        ["base", ["main"], true, true],
+      ],
+    );
+    // The root commit is always trunk, even with no trunk bookmark.
+    assert.equal(rows.at(-1).revision, "0".repeat(40));
+    assert.equal(rows.at(-1).trunk, true);
     // Create two operation heads without letting a CLI read reconcile them.
     const fork = operation();
     runJJ("bookmark", "create", "first-head", "-r", "@");
