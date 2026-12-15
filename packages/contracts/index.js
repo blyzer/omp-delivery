@@ -78,6 +78,15 @@ export const empty = {
   properties: {},
   additionalProperties: false,
 };
+// One page of open pull requests, normalized for stack planning. `limit` is
+// the page size asked for; a full page may mean more exist (`truncated`).
+export function openPulls(items, limit, map, more) {
+  check(Array.isArray(items), "Expected a list of pull requests");
+  return {
+    pulls: items.map(map).filter((p) => Number.isSafeInteger(p.number)),
+    truncated: more ?? items.length >= limit,
+  };
+}
 export const prSchema = {
   type: "object",
   properties: { pr: { type: "integer", minimum: 1 } },

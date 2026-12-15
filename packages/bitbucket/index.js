@@ -5,6 +5,7 @@ import {
   ci,
   cursor,
   needsTrunk,
+  openPulls,
   optional,
   project,
   positive,
@@ -87,6 +88,31 @@ export function create(c) {
             ? "page=" + positive(page)
             : "ctx=" + encodeURIComponent(cursor(token))),
       ),
+    async pulls(_, ctx) {
+      const page = await get(ctx, "/pullrequests?state=OPEN&pagelen=50");
+      const repo = c.trunk
+        ? undefined
+        : await optional(ctx, () => get(ctx, ""));
+      return {
+        ...openPulls(
+          page.values,
+          50,
+          (p) => ({
+            number: p.id,
+            base: branchName(p.destination?.branch?.name),
+            head: branchName(p.source?.branch?.name),
+            draft: typeof p.draft === "boolean" ? p.draft : undefined,
+            revision: p.source?.commit?.hash,
+            sameRepo:
+              !!p.source?.repository?.full_name &&
+              p.source.repository.full_name ===
+                p.destination?.repository?.full_name,
+          }),
+          !!page.next,
+        ),
+        trunk: branchName(repo?.mainbranch?.name),
+      };
+    },
     pipelines: (_, ctx) => get(ctx, "/pipelines/?pagelen=20"),
     restrictions: (_, ctx) => get(ctx, "/branch-restrictions"),
   };
