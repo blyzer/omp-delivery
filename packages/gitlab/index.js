@@ -14,7 +14,21 @@ export function create(c) {
     async pull({ pr }, ctx) {
       const mr = await get(ctx, "/merge_requests/" + positive(pr));
       const pipe = mr.head_pipeline;
+      // A failed approvals read leaves approval unknown, which the readiness
+      // check reports as approval-unknown rather than a CI problem.
+      const approvals = c.readinessChecks?.includes("approval")
+        ? await get(
+            ctx,
+            "/merge_requests/" + positive(pr) + "/approvals",
+          ).catch((e) => {
+            if (ctx.signal?.aborted) throw e;
+          })
+        : undefined;
       return {
+        approved:
+          typeof approvals?.approved === "boolean"
+            ? approvals.approved
+            : undefined,
         open: mr.state === "opened",
         revision: mr.sha,
         url: mr.web_url,

@@ -154,6 +154,14 @@ export function create(config) {
         url: p.url,
         draft: p.isDraft,
         review: p.reviewDecision,
+        // reviewDecision is null when the branch rules require no review,
+        // so approval cannot be told from it then.
+        approved:
+          p.reviewDecision === "APPROVED"
+            ? true
+            : p.reviewDecision
+              ? false
+              : undefined,
       };
     },
     async reviews({ pr, page = 1 }, ctx) {

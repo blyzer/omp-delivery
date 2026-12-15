@@ -54,6 +54,15 @@ export async function evidence(action, c, ctx, snapshot, pull, checkRunner) {
       if (!pull.open) blockers.push("not-open");
       if (pull.revision !== before.revision) blockers.push("head-mismatch");
       if (pull.ci !== "passed") blockers.push("ci-" + pull.ci);
+      // Opt-in checks. A forge that does not report the field blocks with
+      // "-unknown" rather than passing.
+      const extra = c.readinessChecks ?? [];
+      if (extra.includes("draft") && pull.draft !== false)
+        blockers.push(pull.draft === true ? "draft" : "draft-unknown");
+      if (extra.includes("approval") && pull.approved !== true)
+        blockers.push(
+          pull.approved === false ? "not-approved" : "approval-unknown",
+        );
     }
     return {
       ready: !blockers.length,

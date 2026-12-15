@@ -488,3 +488,39 @@ test(
     assert.match(await app.invoke("diff", {}, { cwd }), /colocated-content/);
   },
 );
+test("opt-in readiness checks block drafts and missing approvals", async (t) => {
+  const { cwd, config } = repo(t);
+  let pull;
+  const app = (readinessChecks) =>
+    delivery(
+      { ...config, readinessChecks },
+      { github: () => ({ pull: () => pull }) },
+    );
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd })
+    .toString()
+    .trim();
+  const strict = app(["draft", "approval"]);
+  const invoke = (a, sessionId = "author") =>
+    strict.invoke(a, { pr: 1 }, { cwd, sessionId });
+  await invoke("claim");
+  await invoke("verify", "reviewer");
+  const blockers = async (fields) => {
+    pull = { open: true, ci: "passed", revision: head, ...fields };
+    return (await invoke("readiness")).blockers;
+  };
+  assert.deepEqual(await blockers({ draft: false, approved: true }), []);
+  assert.deepEqual(await blockers({ draft: true, approved: false }), [
+    "draft",
+    "not-approved",
+  ]);
+  assert.deepEqual(await blockers({}), ["draft-unknown", "approval-unknown"]);
+  // Without the option, the same pull is ready.
+  pull = { open: true, ci: "passed", revision: head, draft: true };
+  const plain = app(undefined);
+  assert.equal(
+    (await plain.invoke("readiness", { pr: 1 }, { cwd })).ready,
+    true,
+  );
+  for (const bad of ["draft", ["merged"], [1]])
+    assert.throws(() => app(bad), /readinessChecks/);
+});

@@ -122,6 +122,12 @@ export function delivery(options, overrides = {}) {
     c.cliFallback === undefined || typeof c.cliFallback === "boolean",
     "Expected boolean cliFallback",
   );
+  check(
+    c.readinessChecks === undefined ||
+      (Array.isArray(c.readinessChecks) &&
+        c.readinessChecks.every((x) => ["draft", "approval"].includes(x))),
+    "readinessChecks may list draft and approval",
+  );
   validateRoutes(c.routes, overrides, special);
   check(["git", "jj"].includes(c.vcs), "Choose git or jj");
   const runtime = new Runtime();
