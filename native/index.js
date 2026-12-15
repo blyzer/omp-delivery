@@ -14,7 +14,7 @@ export const jj = {
   snapshot: ({ cwd }) => native.jjSnapshot(cwd),
   bookmarks: ({ cwd }) => native.jjBookmarks(cwd),
   operations: ({ cwd }) => native.jjOperations(cwd),
-  stack: ({ cwd }) => native.jjStack(cwd),
+  stack: ({ cwd, depth }) => native.jjStack(cwd, depth),
   workspaces: ({ cwd }) => native.jjWorkspaces(cwd),
   add: ({ cwd, path, name, revision, colocate }) => {
     if (revision !== "@" || colocate !== false || !deliveryName.test(name))

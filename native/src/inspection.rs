@@ -151,7 +151,11 @@ pub struct StackRow {
 }
 
 #[napi]
-pub async fn jj_stack(cwd: String) -> napi::Result<Vec<StackRow>> {
+pub async fn jj_stack(cwd: String, depth: Option<u32>) -> napi::Result<Vec<StackRow>> {
+    let depth = u64::from(depth.unwrap_or(20));
+    if !(1..=1000).contains(&depth) {
+        return Err(napi::Error::from_reason("Stack depth must be 1 to 1000"));
+    }
     blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let ws = load(&cwd)?;
@@ -160,8 +164,8 @@ pub async fn jj_stack(cwd: String) -> napi::Result<Vec<StackRow>> {
                 .view()
                 .get_wc_commit_id(ws.workspace_name())
                 .context("Workspace has no working copy")?;
-            // Match ancestors(@, 20) across every parent, including merges.
-            let window = ResolvedRevsetExpression::commit(head.clone()).ancestors_range(0..20);
+            // Match ancestors(@, depth) across every parent, including merges.
+            let window = ResolvedRevsetExpression::commit(head.clone()).ancestors_range(0..depth);
             let revset = window.clone().evaluate(repo.as_ref())?;
             let view = repo.view();
             let pushed: Vec<_> = view

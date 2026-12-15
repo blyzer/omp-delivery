@@ -381,6 +381,13 @@ try {
         ["base", ["main"], true, true],
       ],
     );
+    // depth counts generations from the working copy, which is generation 1.
+    const shallow = await jjApp.invoke("stack", { depth: 2 }, { cwd });
+    assert.deepEqual(
+      shallow.map((row) => row.summary),
+      rows.slice(0, 2).map((row) => row.summary),
+    );
+    await assert.rejects(jj.stack({ cwd, depth: 1001 }), /1 to 1000/);
     // The root commit is always trunk, even with no trunk bookmark.
     assert.equal(rows.at(-1).revision, "0".repeat(40));
     assert.equal(rows.at(-1).trunk, true);
