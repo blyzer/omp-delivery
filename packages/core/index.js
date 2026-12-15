@@ -17,6 +17,7 @@ export { vcsResolver } from "./discovery.js";
 import { validateRoutes, verificationRoute } from "./routing.js";
 import { stackPlan } from "./stack.js";
 import { Runtime } from "./runtime.js";
+import { calls } from "./shell.js";
 export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
 export { nativeRepo, remotes } from "./vcs.js";
@@ -175,8 +176,8 @@ export function delivery(options, overrides = {}) {
   const actions = new Set(c.actions);
   if (c.protectPR)
     check(
-      ["github", "gitlab"].includes(c.forge),
-      "PR interception currently requires GitHub or GitLab",
+      ["github", "gitlab", "forgejo", "azure"].includes(c.forge),
+      "PR interception currently requires GitHub, GitLab, Forgejo or Azure",
     );
   const needsForge =
     [...actions].some(
@@ -443,161 +444,507 @@ export function delivery(options, overrides = {}) {
       verification === "runner" ? overrides.checkRunner : undefined,
     );
   }
-  // `glab mr create` (alias `new`) anywhere in a shell segment, so that
-  // `env`, `command`, backticks and `bash -c` forms are seen too. A segment
-  // runs up to the next separator, so its flags can be inspected.
-  const glabCreate =
-    /(?:^|[^\w.-])glab(?:\.exe)?\s+((?:[^;&|()\n]*?\s)?mr\s+(?:create|new)\b[^;&|()\n]*)/gi;
-  // The project named by -R/--repo. pflag lets the last -R win and accepts
-  // clustered short flags such as -yR, so every token that could set the
-  // repository is counted, and only a lone -R VALUE, --repo VALUE or
-  // --repo=VALUE is accepted.
-  // glab mr create takes its target from -R unless --target-project names
-  // another one, or --recover restores the projects saved by an earlier
-  // run. Neither can be checked against the pin, so both are refused.
-  function glabRepo(segment) {
-    const tokens = segment.trim().split(/\s+/);
+  // The PR guard reads Bash commands with shell.js, which splits them into
+  // calls with their words as the shell would pass them. Each call of a
+  // guarded program is followed through its subcommands: a word leads to a
+  // subtree, to "create" (opens a pull request), or to "api"/"azapi" (a raw
+  // API call, checked by its method, body and endpoint).
+  const teaPull = { create: "create", c: "create" };
+  const trees = {
+    gh: {
+      pr: { create: "create", new: "create" },
+      // Asks Copilot to open a pull request in any repository.
+      "agent-task": { create: "create" },
+      api: "api",
+    },
+    glab: {
+      mr: { create: "create", new: "create" },
+      // Opens a merge request for each change of the stack.
+      stack: { sync: "create" },
+      // api_host and api_protocol send every call to another server.
+      config: { set: "config" },
+      api: "api",
+    },
+    tea: { pulls: teaPull, pull: teaPull, pr: teaPull, api: "api" },
+    az: {
+      repos: { pr: { create: "create" } },
+      rest: "azapi",
+      devops: { invoke: "azapi" },
+    },
+    // The aliases `az devops configure --use-git-aliases` installs.
+    git: { pr: { create: "create" }, repo: { pr: { create: "create" } } },
+  };
+  // Options known to take a value, so the next word is not a subcommand.
+  const valued = {
+    gh: ["-R", "--repo", "--hostname"],
+    glab: ["-R", "--repo"],
+    tea: ["-r", "--repo", "-l", "--login", "-R", "--remote", "-o", "--output"],
+    az: ["--subscription", "-o", "--output", "--query"],
+    git: [
+      "-C",
+      "-c",
+      "--git-dir",
+      "--work-tree",
+      "--namespace",
+      "--config-env",
+    ],
+  };
+  // Options known to take no value, so the next word may be a subcommand.
+  const flags = {
+    gh: [],
+    glab: [],
+    tea: [],
+    az: ["--debug", "--verbose", "--only-show-errors", "-y", "--yes"],
+    git: [
+      "-p",
+      "--paginate",
+      "-P",
+      "--no-pager",
+      "--bare",
+      "--no-replace-objects",
+      "--literal-pathspecs",
+      "--glob-pathspecs",
+      "--noglob-pathspecs",
+      "--icase-pathspecs",
+      "--no-optional-locks",
+      "--no-lazy-fetch",
+      "--no-advice",
+    ],
+  };
+  const rank = { create: 3, unknown: 3, config: 2, azapi: 2, api: 2 };
+  const worse = (a, b) => ((rank[b?.kind] ?? 0) > (rank[a?.kind] ?? 0) ? b : a);
+  const unknown = { kind: "unknown" };
+  // What a call does: { kind, at } or null. A word the shell rewrites where
+  // a subcommand may stand is "unknown", unless its fixed start rules every
+  // subcommand out. A word after an option that may or may not take a value
+  // is read both ways, and the worse reading counts. With `open` (a program
+  // named in another command's words, such as xargs gh pr), more arguments
+  // may be added when it runs: a placeholder ({}, :::) or running out of
+  // words before a subcommand is reached is "unknown".
+  function action(tool, args, open) {
+    const root = trees[tool];
+    function walk(node, i) {
+      let best = null;
+      let afterFlag = false;
+      for (; i < args.length; i++) {
+        const w = args[i];
+        const t = w.text;
+        if (open && (/\{\w*\}/.test(t) || /^:::/.test(t)))
+          return worse(best, unknown);
+        let next;
+        if (w.dynamic) {
+          // An option with a value the shell fills in.
+          if (!w.split && /^--?[\w-]+=/.test(w.prefix)) {
+            afterFlag = false;
+            continue;
+          }
+          if (w.split || !w.prefix) return worse(best, unknown);
+          if (w.prefix.startsWith("-")) {
+            afterFlag = true;
+            continue;
+          }
+          const p = w.prefix.toLowerCase();
+          if (Object.keys(node).some((k) => k.startsWith(p)))
+            return worse(best, unknown);
+        } else {
+          if (t === "--") continue;
+          if (t.length > 1 && t.startsWith("-")) {
+            if (valued[tool].includes(t)) i++;
+            else afterFlag = !flags[tool].includes(t) && !t.includes("=");
+            continue;
+          }
+          next = Object.hasOwn(node, t.toLowerCase())
+            ? node[t.toLowerCase()]
+            : undefined;
+        }
+        const asCommand =
+          next === undefined
+            ? null
+            : typeof next === "string"
+              ? { kind: next, at: i }
+              : walk(next, i + 1);
+        if (!afterFlag) return worse(best, asCommand);
+        // Read the word as the option's value, and go on.
+        best = worse(best, asCommand);
+        afterFlag = false;
+      }
+      return worse(best, open && node !== root ? unknown : null);
+    }
+    return walk(root, 0);
+  }
+  // Body options, also inside a cluster after -i (-if a=b).
+  const bodyFlag =
+    /^(?:-i*[fFd]|--(?:field|Field|raw-field|input|data))(?:=|$)|^-i*[fFd]./;
+  // gh, glab and tea api: a write to `collection`, or `mutation` anywhere.
+  // They send GET unless a method is given or a body is passed. A word the
+  // shell rewrites could be the method, a field or the endpoint, unless it
+  // starts with fixed text that is not an option and is not split.
+  function apiCreates(args, collection, mutation) {
     if (
-      tokens.some((token) => /^--(?:target-project|recover)(?:=|$)/.test(token))
+      args.some(
+        (w) => w.dynamic && (w.split || !w.prefix || w.prefix.startsWith("-")),
+      )
     )
-      return null;
-    const flags = tokens
-      .map((token, i) => [token, i])
-      .filter(
-        ([token]) => /^-[^-]*R/.test(token) || /^--repo(?:=|$)/.test(token),
+      return true;
+    let method;
+    let writes = false;
+    const endpoints = [];
+    for (let i = 0; i < args.length; i++) {
+      const t = args[i].text;
+      const m = /^(?:-i*X|--method)(?:=?(.+))?$/.exec(t);
+      if (m) method = m[1] ?? args[++i]?.text;
+      else if (bodyFlag.test(t)) {
+        writes = true;
+        if (/^(?:-i*[fFd]|--[\w-]+)$/.test(t)) i++;
+      } else if (!t.startsWith("-")) endpoints.push(t);
+    }
+    if (method !== undefined) writes = !/^get$/i.test(method);
+    if (!writes) return false;
+    if (args.some((w) => w.dynamic || w.text.includes(mutation))) return true;
+    return endpoints.some((t) => endsIn(t, collection));
+  }
+  // Whether a path names `collection` itself, as a server reads it: decoded
+  // once, without query or fragment, with . and .. resolved and empty
+  // segments dropped, and with an optional format suffix such as .json.
+  function endsIn(path, collection) {
+    let decoded = path;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {
+      decoded = path.replace(/%([0-9a-f]{2})/gi, (_, h) =>
+        String.fromCharCode(parseInt(h, 16)),
       );
+    }
+    const parts = [];
+    for (const part of decoded.split(/[?#]/)[0].split("/"))
+      if (part === "..") parts.pop();
+      else if (part && part !== ".") parts.push(part);
+    return new RegExp("^" + collection + "(?:\\.\\w+)?$", "i").test(
+      parts.at(-1) ?? "",
+    );
+  }
+  // argparse option values: every word that could set one of `names`,
+  // including unambiguous prefixes of long names and attached short values.
+  function argparse(args, longs, shorts) {
+    const values = [];
+    for (let i = 0; i < args.length; i++) {
+      const t = args[i].text;
+      if (t.startsWith("--")) {
+        const [name, ...value] = t.slice(2).split("=");
+        if (name && longs.some((n) => n.startsWith(name)))
+          values.push(value.length ? value.join("=") : args[++i]?.text);
+      } else if (t.startsWith("-")) {
+        // Short options cluster (-yr): the value follows the option letter,
+        // or is the next word when the letter ends the word.
+        const at = Math.min(
+          ...shorts.map((x) => t.indexOf(x, 1)).filter((x) => x > 0),
+        );
+        if (Number.isFinite(at))
+          values.push(
+            at === t.length - 1
+              ? args[++i]?.text
+              : t.slice(at + 1).replace(/^=/, ""),
+          );
+      }
+    }
+    return values;
+  }
+  // az expands a whole argument starting with @, or a value after =@, into
+  // a file's contents, which can hold more options.
+  const fromFile = (w) => /^@|=@/.test(w.text);
+  // az rest and az devops invoke writing to pull requests. A word the
+  // shell rewrites or az reads from a file could name them; az rest to a
+  // host other than Azure DevOps is left alone.
+  function azApiCreates(args, devopsInvoke) {
+    // A file read as the body stays the body; a file anywhere else could
+    // hold more options.
+    const body = devopsInvoke ? ["in-file"] : ["body"];
+    // A URL whose host is fixed text and not Azure DevOps is left alone.
+    const elsewhere = (w) => {
+      const fixed = w.prefix.replace(/^--?[\w-]+=/, "");
+      return (
+        !w.split && /^https?:\/\/[^/?#]+[/?#]/i.test(fixed) && !devops(fixed)
+      );
+    };
+    const unknown = args.some(
+      (w, i) =>
+        (w.dynamic && !(!devopsInvoke && elsewhere(w))) ||
+        (fromFile(w) &&
+          !(
+            i > 0 &&
+            (args[i - 1].text === "-b" ||
+              (args[i - 1].text.startsWith("--") &&
+                body.some((n) => n.startsWith(args[i - 1].text.slice(2)))))
+          )),
+    );
+    const urls = devopsInvoke ? [] : argparse(args, ["url", "uri"], ["u"]);
+    if (
+      !devopsInvoke &&
+      urls.length &&
+      urls.every((url) => url && !url.startsWith("@") && !devops(url)) &&
+      !unknown
+    )
+      return false;
+    const mentions =
+      unknown || args.some((w) => endsInAny(w.text, "pullrequest"));
+    const methods = argparse(
+      args,
+      devopsInvoke ? ["http-method"] : ["method"],
+      devopsInvoke ? [] : ["m"],
+    );
+    const writes =
+      unknown ||
+      methods.some((m) => !/^get$/i.test(m ?? "")) ||
+      argparse(
+        args,
+        devopsInvoke ? ["in-file"] : ["body"],
+        devopsInvoke ? [] : ["b"],
+      ).length > 0;
+    return mentions && writes;
+  }
+  // Whether a URL may reach Azure DevOps, as a client reads its host. A URL
+  // that does not parse may.
+  function devops(url) {
+    let host;
+    try {
+      host = new URL(url ?? "").hostname.toLowerCase().replace(/\.+$/, "");
+    } catch {
+      return true;
+    }
+    return (
+      host === "dev.azure.com" ||
+      host.endsWith(".visualstudio.com") ||
+      host === c.host.toLowerCase()
+    );
+  }
+  function endsInAny(text, word) {
+    let decoded = text;
+    try {
+      decoded = decodeURIComponent(text);
+    } catch {}
+    return decoded.toLowerCase().includes(word);
+  }
+  // The calls of `tool` in a Bash command, each with what it does.
+  function guarded(command, tool) {
+    return calls(command)
+      .filter((call) => call.program === tool || call.overflow)
+      .map((call) => ({
+        ...call,
+        does: call.overflow
+          ? unknown
+          : action(tool, call.args, call.indirect === "args"),
+      }));
+  }
+  // The project named by -R/--repo. pflag lets the last -R win and accepts
+  // clustered short flags such as -yR, so every word that could set the
+  // repository is counted, and only a lone -R VALUE, --repo VALUE or
+  // --repo=VALUE is accepted. glab mr create takes its target from -R unless
+  // --target-project names another one, or --recover restores the projects
+  // saved by an earlier run; neither can be checked, so both are refused.
+  function glabRepo(args) {
+    const texts = args.map((w) => w.text);
+    if (texts.some((t) => /^--(?:target-project|recover)(?:=|$)/.test(t)))
+      return null;
+    const flags = texts
+      .map((t, i) => [t, i])
+      .filter(([t]) => /^-[^-]*R/.test(t) || /^--repo(?:=|$)/.test(t));
     if (flags.length !== 1) return null;
-    const [[token, i]] = flags;
-    const value =
-      token === "-R" || token === "--repo"
-        ? tokens[i + 1]
-        : token.startsWith("--repo=")
-          ? token.slice(7)
-          : null;
-    return value?.replace(/^(["'])(.*)\1$/, "$2") ?? null;
+    const [[t, i]] = flags;
+    return t === "-R" || t === "--repo"
+      ? (texts[i + 1] ?? null)
+      : t.startsWith("--repo=")
+        ? t.slice(7)
+        : null;
   }
   // Only a full https URL is accepted. glab may read a bare or host-prefixed
   // path with three or more parts as host/owner/repo, and GITLAB_HOST can
   // redirect a bare path, so those forms cannot be checked from here.
-  // Anything glab would expand (variables, substitution, globs) is refused.
   function pinnedGitLab(value) {
-    if (value == null || /[$`*?[\]{}~\\"']/.test(value)) return false;
+    if (value == null) return false;
     const name = value.replace(/\/+$/, "").replace(/\.git$/, "");
     return name === "https://" + c.host + "/" + c.repo;
   }
-  // A Bash call that opens a GitHub pull request: `gh pr create` (alias
-  // `new`, with flags anywhere), or `gh api` POSTing to a repository's
-  // pulls collection or running the createPullRequest mutation. As with
-  // glab, gh is matched anywhere in a segment, so `env`, `command`,
-  // backticks and `bash -c` forms are seen, and continued lines are joined.
-  // The shell drops quotes and backslashes in a command name, so `"gh"`,
-  // `'gh'` and `g\h` all run gh. The command is checked as written and with
-  // them removed.
-  function ghCreates(command) {
-    const text = joinLines(command);
-    return ghCreatesIn(text) || ghCreatesIn(unquote(text));
-  }
-  function ghCreatesIn(text) {
-    for (const [args, line] of invocations(text, "gh")) {
-      if (/^(?:\S+\s+)*?pr\s+(?:\S+\s+)*?(?:create|new)\b/i.test(args))
-        return true;
-      if (apiCreates(args, line, "pulls", "createPullRequest")) return true;
-    }
-    return false;
-  }
-  // glab api can open a merge request too, by POSTing to a project's
-  // merge_requests collection or running the mergeRequestCreate mutation.
-  // Its target can't be checked, so such calls are refused outright.
-  function glabApiCreates(text) {
-    return [...invocations(text, "glab")].some(([args, line]) =>
-      apiCreates(args, line, "merge_requests", "mergeRequestCreate"),
-    );
-  }
-  // Every call of `tool`: its arguments up to the next shell separator, and
-  // the rest of its line. Separators inside quotes (a GraphQL `mutation($x)`
-  // or a field value such as "fix (x)") would end the first early, so api
-  // calls are checked against the whole line.
-  function* invocations(text, tool) {
-    const call = new RegExp(
-      "(?:^|[^\\w.-])" + tool + "(?:\\.exe)?\\s+([^;&|()\\n]*)([^\\n]*)",
-      "gi",
-    );
-    for (const [, args, rest] of text.matchAll(call)) yield [args, args + rest];
-  }
-  // `<tool> api` creating an entry in `collection`: gh and glab both send GET
-  // unless a method is given or fields are passed, so reads stay allowed.
-  // This reads the whole line, so a write elsewhere on the same line can
-  // block a read of the collection; that errs toward refusing.
-  function apiCreates(args, line, collection, mutation) {
-    if (!/^(?:\S+\s+)*?api\s/i.test(args)) return false;
-    args = line;
-    if (args.includes(mutation)) return true;
-    const method = /(?:^|\s)(?:-X\s*|--method[=\s]+)(\w+)/i.exec(args)?.[1];
-    const writes = method
-      ? !/^get$/i.test(method)
-      : /(?:^|\s)(?:-[fF]|--field|--raw-field|--input)(?:[\s=]|$)/.test(args);
+  // An explicit --organization stops az from detecting the organization,
+  // project and repository from the git remote, and explicit values replace
+  // `az devops configure` defaults, so all three must be given, once each,
+  // and match the pin.
+  function pinnedAzure(args) {
+    const parts = c.repo.split("/");
+    if (parts.length !== 3) return false;
+    const [org, project, repo] = parts;
+    const one = (longs, shorts) => {
+      const values = argparse(args, longs, shorts);
+      return values.length === 1 ? values[0] : null;
+    };
     return (
-      writes &&
-      new RegExp("/" + collection + "/?(?:$|[\\s?\"';&|)])", "i").test(args)
+      one(["organization", "org"], [])?.replace(/\/+$/, "") ===
+        "https://" + c.host + "/" + org &&
+      one(["project"], ["p"]) === project &&
+      one(["repository"], ["r"]) === repo
     );
   }
-  function joinLines(command) {
-    return String(command ?? "").replace(/\\\r?\n/g, " ");
-  }
-  function unquote(text) {
-    return text.replace(/["'\\]/g, "");
-  }
+  // A call allowed to create must run as written: nothing before it that
+  // could change its arguments, and no word the shell rewrites.
+  const plain = (call) => call.direct && !call.words.some((w) => w.dynamic);
+  // A command the guard fails to read is refused.
   const guard = c.protectPR
     ? async (event, ctx) => {
+        try {
+          return await screen(event, ctx);
+        } catch (e) {
+          return {
+            block: true,
+            reason: "The PR guard could not read this command: " + e.message,
+          };
+        }
+      }
+    : null;
+  const screen = c.protectPR
+    ? async (event, ctx) => {
         const input = event.input ?? {};
+        const refuse = (reason) => ({ block: true, reason });
         if (c.forge === "gitlab") {
           if (event.toolName !== "bash") return;
-          // Join continued lines so flags after a trailing backslash count.
-          const command = joinLines(input.command);
-          if (glabApiCreates(command) || glabApiCreates(unquote(command)))
-            return {
-              block: true,
-              reason:
-                "Create merge requests with glab mr create -R https://" +
-                c.host +
-                "/" +
-                c.repo +
-                "; glab api calls that create one cannot be checked",
-            };
-          const creates = [...command.matchAll(glabCreate)];
-          // A glab call hidden by quotes or backslashes in its name cannot
-          // be parsed reliably, so any such call is refused.
-          if (
-            [...unquote(command).matchAll(glabCreate)].length !== creates.length
-          )
-            return {
-              block: true,
-              reason: "Write glab mr create without quotes in the command name",
-            };
+          const pinned = "https://" + c.host + "/" + c.repo;
+          const found = guarded(input.command, "glab");
+          for (const { args, does } of found) {
+            if (does?.kind === "unknown")
+              return refuse(
+                "Write glab subcommands plainly, without quotes, variables or braces",
+              );
+            if (
+              does?.kind === "config" &&
+              args
+                .slice(does.at + 1)
+                .some(
+                  (w) =>
+                    w.dynamic ||
+                    /^(?:api_host|api_protocol|host)$/i.test(w.text),
+                )
+            )
+              return refuse(
+                "glab api_host, api_protocol and host cannot be changed while merge requests are guarded",
+              );
+            if (
+              does?.kind === "api" &&
+              apiCreates(
+                args.slice(does.at + 1),
+                "merge_requests",
+                "mergeRequestCreate",
+              )
+            )
+              return refuse(
+                "Create merge requests with glab mr create -R " +
+                  pinned +
+                  "; glab api calls that create one cannot be checked",
+              );
+          }
+          const creates = found.filter((call) => call.does?.kind === "create");
           if (!creates.length) return;
           try {
-            for (const [, segment] of creates)
+            // These send glab's API calls to another server or protocol.
+            check(
+              !/(?:GITLAB_API_HOST|API_PROTOCOL)/i.test(
+                String(input.command ?? ""),
+              ),
+              "Do not set GITLAB_API_HOST or GLAB_API_PROTOCOL with glab mr create",
+            );
+            for (const call of creates)
               check(
-                pinnedGitLab(glabRepo(segment)),
-                "Pass -R https://" +
-                  c.host +
-                  "/" +
-                  c.repo +
-                  " to glab mr create",
+                plain(call) && pinnedGitLab(glabRepo(call.args)),
+                "Pass -R " + pinned + " to glab mr create",
               );
             scope(ctx);
             await target(ctx);
           } catch (e) {
-            return { block: true, reason: e.message };
+            return refuse(e.message);
           }
           return;
         }
-        if (event.toolName === "bash" && ghCreates(input.command)) {
-          return {
-            block: true,
-            reason: "Use the github tool with an explicit pinned repository",
-          };
+        if (c.forge === "forgejo") {
+          if (event.toolName !== "bash") return;
+          for (const { args, does } of guarded(input.command, "tea"))
+            if (
+              does?.kind === "create" ||
+              does?.kind === "unknown" ||
+              (does?.kind === "api" &&
+                apiCreates(args.slice(does.at + 1), "pulls", "\0"))
+            )
+              return refuse(
+                "tea cannot be pinned to " +
+                  c.host +
+                  " from the command line, so pull requests cannot be opened with tea; open them outside the agent and check them with the target action",
+              );
+          return;
         }
+        if (c.forge === "azure") {
+          if (event.toolName !== "bash") return;
+          const [org, project, repo] = c.repo.split("/");
+          const usage =
+            "az repos pr create --organization https://" +
+            c.host +
+            "/" +
+            org +
+            " --project " +
+            project +
+            " --repository " +
+            repo;
+          for (const { does } of guarded(input.command, "git"))
+            if (does?.kind === "create" || does?.kind === "unknown")
+              return refuse("Create pull requests with " + usage);
+          const found = guarded(input.command, "az");
+          for (const { args, does } of found) {
+            if (does?.kind === "unknown")
+              return refuse(
+                "Write az subcommands plainly, without quotes, variables or braces",
+              );
+            if (
+              does?.kind === "azapi" &&
+              azApiCreates(
+                args.slice(does.at + 1),
+                args[does.at].text.toLowerCase() === "invoke",
+              )
+            )
+              return refuse(
+                "Create pull requests with " +
+                  usage +
+                  "; az devops invoke and az rest calls that create one cannot be checked",
+              );
+          }
+          const creates = found.filter((call) => call.does?.kind === "create");
+          if (!creates.length) return;
+          try {
+            for (const call of creates)
+              check(
+                plain(call) &&
+                  !call.args.some(fromFile) &&
+                  pinnedAzure(call.args),
+                "Pass " + usage + " to az repos pr create",
+              );
+            scope(ctx);
+            await target(ctx);
+          } catch (e) {
+            return refuse(e.message);
+          }
+          return;
+        }
+        if (
+          event.toolName === "bash" &&
+          guarded(input.command, "gh").some(
+            ({ args, does }) =>
+              does?.kind === "create" ||
+              does?.kind === "unknown" ||
+              (does?.kind === "api" &&
+                apiCreates(
+                  args.slice(does.at + 1),
+                  "pulls",
+                  "createPullRequest",
+                )),
+          )
+        )
+          return refuse(
+            "Use the github tool with an explicit pinned repository",
+          );
         if (event.toolName !== "github" || input.op !== "pr_create") return;
         try {
           scope(ctx);
