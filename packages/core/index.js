@@ -371,6 +371,26 @@ export function delivery(options, overrides = {}) {
     const name = value.replace(/\/+$/, "").replace(/\.git$/, "");
     return name === "https://" + c.host + "/" + c.repo;
   }
+  // A Bash call that opens a GitHub pull request: `gh pr create` (alias
+  // `new`, with flags anywhere), or `gh api` POSTing to a repository's
+  // pulls collection or running the createPullRequest mutation. As with
+  // glab, gh is matched anywhere in a segment, so `env`, `command`,
+  // backticks and `bash -c` forms are seen, and continued lines are joined.
+  function ghCreates(command) {
+    const text = String(command ?? "").replace(/\\\r?\n/g, " ");
+    const gh = /(?:^|[^\w.-])gh(?:\.exe)?\s+([^;&|()\n]*)/gi;
+    for (const [, args] of text.matchAll(gh)) {
+      if (/^(?:\S+\s+)*?pr\s+(?:\S+\s+)*?(?:create|new)\b/i.test(args))
+        return true;
+      if (
+        /^(?:\S+\s+)*?api\s/i.test(args) &&
+        (/\/pulls\/?(?:$|[\s?"'])/i.test(args) ||
+          /createPullRequest/.test(args))
+      )
+        return true;
+    }
+    return false;
+  }
   const guard = c.protectPR
     ? async (event, ctx) => {
         const input = event.input ?? {};
@@ -397,12 +417,7 @@ export function delivery(options, overrides = {}) {
           }
           return;
         }
-        if (
-          event.toolName === "bash" &&
-          /(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:\S*\/)?gh(?:\.exe)?\s+(?:(?:-R|--repo)\s+\S+\s+|--repo=\S+\s+)?pr\s+create\b/i.test(
-            input.command ?? "",
-          )
-        ) {
+        if (event.toolName === "bash" && ghCreates(input.command)) {
           return {
             block: true,
             reason: "Use the github tool with an explicit pinned repository",
