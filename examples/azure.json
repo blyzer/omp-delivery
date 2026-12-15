@@ -3,5 +3,5 @@
   "forge": "azure",
   "repo": "org/project/repo",
   "tokenEnv": "AZURE_DEVOPS_PAT",
-  "actions": ["pull", "reviewers"]
+  "actions": ["target", "pull", "reviewers", "threads"]
 }

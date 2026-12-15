@@ -385,21 +385,48 @@ export function delivery(options, overrides = {}) {
     return ghCreatesIn(text) || ghCreatesIn(unquote(text));
   }
   function ghCreatesIn(text) {
-    const gh = /(?:^|[^\w.-])gh(?:\.exe)?\s+([^;&|()\n]*)/gi;
-    for (const [, args] of text.matchAll(gh)) {
+    for (const [args, line] of invocations(text, "gh")) {
       if (/^(?:\S+\s+)*?pr\s+(?:\S+\s+)*?(?:create|new)\b/i.test(args))
         return true;
-      if (!/^(?:\S+\s+)*?api\s/i.test(args)) continue;
-      if (/createPullRequest/.test(args)) return true;
-      // gh api sends GET unless a method is given or fields are passed, so
-      // listing a repository's pull requests stays allowed.
-      const method = /(?:^|\s)(?:-X\s*|--method[=\s]+)(\w+)/i.exec(args)?.[1];
-      const writes = method
-        ? !/^get$/i.test(method)
-        : /(?:^|\s)(?:-[fF]|--field|--raw-field|--input)(?:[\s=]|$)/.test(args);
-      if (writes && /\/pulls\/?(?:$|[\s?"'])/i.test(args)) return true;
+      if (apiCreates(args, line, "pulls", "createPullRequest")) return true;
     }
     return false;
+  }
+  // glab api can open a merge request too, by POSTing to a project's
+  // merge_requests collection or running the mergeRequestCreate mutation.
+  // Its target can't be checked, so such calls are refused outright.
+  function glabApiCreates(text) {
+    return [...invocations(text, "glab")].some(([args, line]) =>
+      apiCreates(args, line, "merge_requests", "mergeRequestCreate"),
+    );
+  }
+  // Every call of `tool`: its arguments up to the next shell separator, and
+  // the rest of its line. Separators inside quotes (a GraphQL `mutation($x)`
+  // or a field value such as "fix (x)") would end the first early, so api
+  // calls are checked against the whole line.
+  function* invocations(text, tool) {
+    const call = new RegExp(
+      "(?:^|[^\\w.-])" + tool + "(?:\\.exe)?\\s+([^;&|()\\n]*)([^\\n]*)",
+      "gi",
+    );
+    for (const [, args, rest] of text.matchAll(call)) yield [args, args + rest];
+  }
+  // `<tool> api` creating an entry in `collection`: gh and glab both send GET
+  // unless a method is given or fields are passed, so reads stay allowed.
+  // This reads the whole line, so a write elsewhere on the same line can
+  // block a read of the collection; that errs toward refusing.
+  function apiCreates(args, line, collection, mutation) {
+    if (!/^(?:\S+\s+)*?api\s/i.test(args)) return false;
+    args = line;
+    if (args.includes(mutation)) return true;
+    const method = /(?:^|\s)(?:-X\s*|--method[=\s]+)(\w+)/i.exec(args)?.[1];
+    const writes = method
+      ? !/^get$/i.test(method)
+      : /(?:^|\s)(?:-[fF]|--field|--raw-field|--input)(?:[\s=]|$)/.test(args);
+    return (
+      writes &&
+      new RegExp("/" + collection + "/?(?:$|[\\s?\"';&|)])", "i").test(args)
+    );
   }
   function joinLines(command) {
     return String(command ?? "").replace(/\\\r?\n/g, " ");
@@ -414,6 +441,16 @@ export function delivery(options, overrides = {}) {
           if (event.toolName !== "bash") return;
           // Join continued lines so flags after a trailing backslash count.
           const command = joinLines(input.command);
+          if (glabApiCreates(command) || glabApiCreates(unquote(command)))
+            return {
+              block: true,
+              reason:
+                "Create merge requests with glab mr create -R https://" +
+                c.host +
+                "/" +
+                c.repo +
+                "; glab api calls that create one cannot be checked",
+            };
           const creates = [...command.matchAll(glabCreate)];
           // A glab call hidden by quotes or backslashes in its name cannot
           // be parsed reliably, so any such call is refused.

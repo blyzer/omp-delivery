@@ -4,5 +4,6 @@
   "host": "gitlab.com",
   "repo": "team/project",
   "tokenEnv": "GITLAB_TOKEN",
-  "actions": ["target", "pull", "pipelines", "approvals"]
+  "actions": ["target", "pull", "discussions", "pipelines", "approvals"],
+  "protectPR": true
 }

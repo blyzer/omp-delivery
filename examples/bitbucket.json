@@ -3,5 +3,5 @@
   "forge": "bitbucket",
   "repo": "team/project",
   "tokenEnv": "BITBUCKET_TOKEN",
-  "actions": ["target", "pull", "pipelines", "restrictions"]
+  "actions": ["target", "pull", "activity", "pipelines", "restrictions"]
 }
