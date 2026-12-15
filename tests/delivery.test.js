@@ -71,14 +71,46 @@ test("protect only the pinned fork, including when gh prefers upstream", async (
   for (const name of [undefined, "parent/r", "other/r"])
     assert.ok((await guard(name)).block);
   assert.equal(await guard("github.com/fork/r"), undefined);
-  assert.ok(
-    (
-      await app.guard(
-        { toolName: "bash", input: { command: "gh pr create --fill" } },
-        { cwd },
-      )
-    ).block,
-  );
+  const bash = (command) =>
+    app.guard({ toolName: "bash", input: { command } }, { cwd });
+  for (const command of [
+    "gh pr create --fill",
+    "gh pr new --fill",
+    "gh -R fork/r pr create",
+    "gh pr -R fork/r create",
+    "gh pr --repo=fork/r new",
+    "env GH_TOKEN=x gh pr create",
+    "command gh pr create",
+    "sudo /usr/bin/gh pr create",
+    "echo `gh pr create`",
+    "bash -c 'gh pr create --fill'",
+    "git push &&\\\n  gh pr create",
+    "gh \\\n  pr create",
+    "gh api repos/parent/r/pulls -f head=me:x -f base=main",
+    "gh api -X POST repos/parent/r/pulls --input pr.json",
+    "gh api --method=POST repos/parent/r/pulls",
+    // The shell drops quotes and backslashes in the command name.
+    '"gh" pr create',
+    "'gh' pr create",
+    "g\\h pr create",
+    "gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'",
+  ])
+    assert.ok((await bash(command))?.block, command);
+  for (const command of [
+    "gh pr list",
+    "gh pr view 3",
+    "gh pr checks 3",
+    "gh api repos/fork/r/pulls/3/comments",
+    "gh api repos/fork/r/pulls/3",
+    // Listing pull requests through gh api is a read.
+    "gh api repos/fork/r/pulls",
+    "gh api 'repos/fork/r/pulls?state=open'",
+    "gh api -X GET repos/fork/r/pulls -f state=open",
+    "gh repo create",
+    "mygh pr create",
+    "echo gh",
+  ])
+    assert.equal(await bash(command), undefined, command);
   git("remote", "set-url", "--push", "origin", "git@github.com:parent/r.git");
   assert.ok((await guard("fork/r")).block);
   git("remote", "remove", "origin");
@@ -120,6 +152,8 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     `glab mr create -R ${pinned} --target-project=123`,
     `glab mr create -R ${pinned} --recover`,
     // Wrappers and substitutions are still seen.
+    `"glab" mr create -R ${pinned}`,
+    "gl\\ab mr create -R https://gitlab.com/parent/r",
     "env GITLAB_TOKEN=x glab mr create",
     "command glab mr create",
     "echo `glab mr create -R https://gitlab.com/parent/r`",
