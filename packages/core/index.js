@@ -49,7 +49,8 @@ const pagedPR = {
   ...prSchema,
   properties: { ...prSchema.properties, page: { type: "integer", minimum: 1 } },
 };
-// Bitbucket pages activity with an opaque `ctx` token in its `next` link.
+// Assumed, not documented in Bitbucket's API spec: activity pages with an
+// opaque `ctx` token in its `next` link.
 // Callers pass that token back; Delivery never requests the link itself.
 const cursorPR = {
   ...pagedPR,

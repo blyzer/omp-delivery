@@ -57,7 +57,8 @@ export function create(c) {
         ci: await statuses(ctx, revision),
       };
     },
-    // Bitbucket pages activity with an opaque `ctx` token in `next`. The
+    // Assumed, not documented in Bitbucket's API spec: activity pages with
+    // an opaque `ctx` token in `next`. The
     // caller passes that token back as `cursor`; the URL is always rebuilt
     // here from the pinned repository, never taken from the response.
     activity: ({ pr, page = 1, cursor: token }, ctx) =>

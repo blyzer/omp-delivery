@@ -21,9 +21,9 @@ At 31e0901, `npm test` runs 63 cases. Without jj on PATH, 3 JJ cases skip; CI se
 - Per-operation route pins and disabled operations, and the capability report that names the route each operation would take.
 - Paginated review reads for GitHub, GitLab and Bitbucket, including the pinned-fork check before every page and the anonymous-read error hints for GitHub.
 - Bitbucket activity cursors, which stay inside the single `ctx` value and never cause Delivery to request the server's `next` link.
-- Bitbucket commit status paging: up to ten pages read by number, with a total mismatch, a repeated status key or too many pages reported as `unknown`.
+- Bitbucket commit status paging: up to ten pages read by number, with a total mismatch, a repeated status key or too many pages reported as `unknown`. Bitbucket's OpenAPI specification (`api.bitbucket.org/swagger.json`) documents `key` as fixed for a status on its commit, which the repeated-key check relies on. It doesn't list `page` for this endpoint, and it tells clients to follow `next` rather than build URLs. If Bitbucket ignored `page`, the second request would repeat the first page's keys and the result would be `unknown`, not wrong.
 - The Azure DevOps `threads` action.
 - The GitLab merge request guard, including clustered `-R` flags, continued lines, wrapped calls and host-prefixed paths that it must refuse.
 - Native Git and JJ inspection and the prebuilt installer.
 
-Remote providers are still exercised with response fixtures, not live accounts. In particular, the Bitbucket `ctx` cursor and status paging, Azure threads and the GitLab guard's handling of real `glab` invocations have not been tried against live accounts.
+Remote providers are still exercised with response fixtures, not live accounts. In particular, the Bitbucket `ctx` cursor (which the specification doesn't document) and status paging, Azure threads and the GitLab guard's handling of real `glab` invocations have not been tried against live accounts.
