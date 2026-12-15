@@ -303,6 +303,31 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish", "su"]);
 // Programs the guard reads, and those that can start them.
 const TOOLS = new Set(["gh", "glab", "tea", "az", "git"]);
 const PYTHON = /^(?:python[\d.]*w?|py)$/;
+// Programs that run another program with words they fill in.
+const RUNNERS = new Set(["xargs", "parallel", "find", "rush", "xe"]);
+// The placeholders a runner fills in: {} and parallel's {.}, {1} and the
+// like, and the strings set with -I, -J, -i or --replace.
+function placeholders(words) {
+  const out = [];
+  if (!words.some((w) => !w.dynamic && RUNNERS.has(base(w.text)))) return out;
+  out.push("{}");
+  for (let i = 0; i < words.length; i++) {
+    const t = words[i].text;
+    if (t === "-I" || t === "-J") out.push(words[i + 1]?.text ?? "");
+    else if (/^-[IJ]./.test(t)) out.push(t.slice(2));
+    else if (/^-i./.test(t)) out.push(t.slice(2));
+    else if (t.startsWith("--replace=")) out.push(t.slice(10));
+  }
+  return out.filter(Boolean);
+}
+// Whether a word holds a placeholder.
+export function holds(text, holders = []) {
+  return (
+    /\{[^{}]*\}/.test(text) ||
+    /^:::/.test(text) ||
+    holders.some((h) => text.includes(h))
+  );
+}
 // A command with more words than this is not read; callers refuse it.
 const MAX_WORDS = 4096;
 
@@ -423,6 +448,7 @@ export function calls(text, depth = 0, steady) {
     // through Python, and a program named later in the words (xargs gh ...,
     // find -exec gh ..., timeout 5 bash -c ...), which runs with arguments
     // that cannot all be checked.
+    const holders = placeholders(rest);
     for (let j = 0; j < rest.length; j++) {
       if (rest[j].dynamic) continue;
       const name = base(rest[j].text);
@@ -434,7 +460,19 @@ export function calls(text, depth = 0, steady) {
           direct: false,
           words: rest.slice(j),
           indirect: "args",
+          holders,
         });
+      // A placeholder a runner may fill in with any program's name.
+      else if (j > 0 && holders.length && holds(rest[j].text, holders))
+        for (const tool of TOOLS)
+          out.push({
+            program: tool,
+            args: after,
+            direct: false,
+            words: rest.slice(j),
+            indirect: "args",
+            holders,
+          });
       if (SHELLS.has(name) || name === "eval") {
         const run = script(name, after);
         if (run) {

@@ -17,7 +17,7 @@ export { vcsResolver } from "./discovery.js";
 import { validateRoutes, verificationRoute } from "./routing.js";
 import { stackPlan } from "./stack.js";
 import { Runtime } from "./runtime.js";
-import { calls } from "./shell.js";
+import { calls, holds } from "./shell.js";
 export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
 export { nativeRepo, remotes } from "./vcs.js";
@@ -521,7 +521,7 @@ export function delivery(options, overrides = {}) {
   // named in another command's words, such as xargs gh pr), more arguments
   // may be added when it runs: a placeholder ({}, :::) or running out of
   // words before a subcommand is reached is "unknown".
-  function action(tool, args, open) {
+  function action(tool, args, open, holders) {
     const root = trees[tool];
     function walk(node, i) {
       let best = null;
@@ -529,8 +529,7 @@ export function delivery(options, overrides = {}) {
       for (; i < args.length; i++) {
         const w = args[i];
         const t = w.text;
-        if (open && (/\{\w*\}/.test(t) || /^:::/.test(t)))
-          return worse(best, unknown);
+        if (open && holds(t, holders)) return worse(best, unknown);
         let next;
         if (w.dynamic) {
           // An option with a value the shell fills in.
@@ -732,7 +731,7 @@ export function delivery(options, overrides = {}) {
         ...call,
         does: call.overflow
           ? unknown
-          : action(tool, call.args, call.indirect === "args"),
+          : action(tool, call.args, call.indirect === "args", call.holders),
       }));
   }
   // The project named by -R/--repo. pflag lets the last -R win and accepts
