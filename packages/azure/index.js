@@ -4,6 +4,7 @@ import {
   check,
   ci,
   needsTrunk,
+  openPulls,
   optional,
   project,
   positive,
@@ -31,7 +32,8 @@ export function create(c) {
         "/_apis/git/repositories/" +
         repo +
         p +
-        "?api-version=7.1",
+        (p.includes("?") ? "&" : "?") +
+        "api-version=7.1",
     );
   return {
     async pull({ pr }, ctx) {
@@ -53,6 +55,26 @@ export function create(c) {
         url: p.url,
         draft: p.isDraft,
         ci: ci(checks.value.map((x) => x.state)),
+      };
+    },
+    async pulls(_, ctx) {
+      const page = await get(
+        ctx,
+        "/pullrequests?searchCriteria.status=active&$top=100",
+      );
+      const repo = c.trunk
+        ? undefined
+        : await optional(ctx, () => get(ctx, ""));
+      return {
+        ...openPulls(page.value, 100, (p) => ({
+          number: p.pullRequestId,
+          base: branch(p.targetRefName),
+          head: branch(p.sourceRefName),
+          draft: p.isDraft,
+          revision: p.lastMergeSourceCommit?.commitId,
+          sameRepo: !p.forkSource,
+        })),
+        trunk: branch(repo?.defaultBranch),
       };
     },
     reviewers: ({ pr }, ctx) =>

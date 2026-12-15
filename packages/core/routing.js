@@ -31,7 +31,7 @@ export function validateRoutes(routes, overrides, special) {
           "origin",
           ...(git ? ["head", "tree", "strictStatus"] : ["snapshot"]),
         ]
-      : ["pull"];
+      : ["pull", "pulls"];
     for (const [op, route] of Object.entries(rules)) {
       check(
         ops.includes(op) || special[id].includes(op),

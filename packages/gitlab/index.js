@@ -2,6 +2,7 @@ import { api } from "omp-delivery-core";
 import {
   branchName,
   needsTrunk,
+  openPulls,
   optional,
   project,
   positive,
@@ -50,6 +51,28 @@ export function create(c) {
               : ["failed", "canceled"].includes(pipe.status)
                 ? "failed"
                 : "pending",
+      };
+    },
+    async pulls(_, ctx) {
+      const items = await get(
+        ctx,
+        "/merge_requests?state=opened&per_page=100&order_by=created_at",
+      );
+      const repo = c.trunk
+        ? undefined
+        : await optional(ctx, () => get(ctx, ""));
+      return {
+        ...openPulls(items, 100, (mr) => ({
+          number: mr.iid,
+          base: branchName(mr.target_branch),
+          head: branchName(mr.source_branch),
+          draft: mr.draft,
+          revision: mr.sha,
+          sameRepo:
+            mr.source_project_id !== undefined &&
+            mr.source_project_id === mr.target_project_id,
+        })),
+        trunk: branchName(repo?.default_branch),
       };
     },
     discussions: ({ pr, page = 1 }, ctx) =>
