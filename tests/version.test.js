@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { delivery } from "omp-delivery-core";
@@ -325,7 +325,7 @@ test(
     assert.deepEqual(summary(patch), ["v1.2.3", "1.2.4", "patch", 2]);
     assert.deepEqual(
       [patch.current, patch.changelog.path, patch.changelog.entries],
-      ["1.2.3", join(cwd, "CHANGELOG.md"), 1],
+      ["1.2.3", join(realpathSync.native(cwd), "CHANGELOG.md"), 1],
     );
     jj("describe", "-m", "feat(api): b");
     assert.deepEqual(summary(await version()), ["v1.2.3", "1.3.0", "minor", 2]);
