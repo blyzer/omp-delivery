@@ -1,0 +1,32 @@
+name: Re-run stalled jobs
+# A hosted runner sometimes never starts a job (most often macOS): the job
+# is cancelled with no steps run and the whole run fails, though nothing was
+# tested. When that is the only reason a run failed, re-run its failed jobs
+# once. Runs with a real failure, and runs cancelled by a newer push, are
+# left alone. This workflow checks out no code and runs none from the PR.
+on:
+  workflow_run:
+    workflows: [Delivery, Native prebuilds]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100")
+          stalled=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length' <<<"$jobs")
+          other=$(jq '[.jobs[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | select(.conclusion != "cancelled" or (.steps | length) > 0)] | length' <<<"$jobs")
+          echo "Jobs that never started: $stalled; other failed jobs: $other"
+          if [ "$stalled" -gt 0 ] && [ "$other" -eq 0 ]; then
+            gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+            echo "Re-ran the failed jobs of run $RUN once."
+          fi
