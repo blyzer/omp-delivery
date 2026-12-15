@@ -376,20 +376,35 @@ export function delivery(options, overrides = {}) {
   // pulls collection or running the createPullRequest mutation. As with
   // glab, gh is matched anywhere in a segment, so `env`, `command`,
   // backticks and `bash -c` forms are seen, and continued lines are joined.
+  // The shell drops quotes and backslashes in a command name, so `"gh"`,
+  // `'gh'` and `g\h` all run gh. The command is checked as written and with
+  // them removed.
   function ghCreates(command) {
-    const text = String(command ?? "").replace(/\\\r?\n/g, " ");
+    const text = joinLines(command);
+    return ghCreatesIn(text) || ghCreatesIn(unquote(text));
+  }
+  function ghCreatesIn(text) {
     const gh = /(?:^|[^\w.-])gh(?:\.exe)?\s+([^;&|()\n]*)/gi;
     for (const [, args] of text.matchAll(gh)) {
       if (/^(?:\S+\s+)*?pr\s+(?:\S+\s+)*?(?:create|new)\b/i.test(args))
         return true;
-      if (
-        /^(?:\S+\s+)*?api\s/i.test(args) &&
-        (/\/pulls\/?(?:$|[\s?"'])/i.test(args) ||
-          /createPullRequest/.test(args))
-      )
-        return true;
+      if (!/^(?:\S+\s+)*?api\s/i.test(args)) continue;
+      if (/createPullRequest/.test(args)) return true;
+      // gh api sends GET unless a method is given or fields are passed, so
+      // listing a repository's pull requests stays allowed.
+      const method = /(?:^|\s)(?:-X\s*|--method[=\s]+)(\w+)/i.exec(args)?.[1];
+      const writes = method
+        ? !/^get$/i.test(method)
+        : /(?:^|\s)(?:-[fF]|--field|--raw-field|--input)(?:[\s=]|$)/.test(args);
+      if (writes && /\/pulls\/?(?:$|[\s?"'])/i.test(args)) return true;
     }
     return false;
+  }
+  function joinLines(command) {
+    return String(command ?? "").replace(/\\\r?\n/g, " ");
+  }
+  function unquote(text) {
+    return text.replace(/["'\\]/g, "");
   }
   const guard = c.protectPR
     ? async (event, ctx) => {
@@ -397,8 +412,17 @@ export function delivery(options, overrides = {}) {
         if (c.forge === "gitlab") {
           if (event.toolName !== "bash") return;
           // Join continued lines so flags after a trailing backslash count.
-          const command = String(input.command ?? "").replace(/\\\r?\n/g, " ");
+          const command = joinLines(input.command);
           const creates = [...command.matchAll(glabCreate)];
+          // A glab call hidden by quotes or backslashes in its name cannot
+          // be parsed reliably, so any such call is refused.
+          if (
+            [...unquote(command).matchAll(glabCreate)].length !== creates.length
+          )
+            return {
+              block: true,
+              reason: "Write glab mr create without quotes in the command name",
+            };
           if (!creates.length) return;
           try {
             for (const [, segment] of creates)
