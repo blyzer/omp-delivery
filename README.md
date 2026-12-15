@@ -56,7 +56,7 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 | -------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | contracts      | Schemas, project names, remote normalization, CI                         | No host dependency                                                                                                     |
 | core           | target, claim, verify, freshness, readiness                              | Trusted policy and session checks                                                                                      |
-| git            | snapshot, status, diff, origin                                           | OMP root, HEAD, tree, status and diff when available. SDK or MCP for strict cleanliness and origin before CLI fallback |
+| git            | snapshot, status, diff, origin, version                                  | OMP root, HEAD, tree, status and diff when available. SDK or MCP for strict cleanliness and origin before CLI fallback |
 | jj             | snapshot, status, diff, origin, operations, bookmarks, workspaces, stack | OMP JJ root, status and diff when available, SDK or MCP for change IDs and workspace operations, optional CLI fallback |
 | github         | pull, reviews, rules, releases                                           | Direct GraphQL and REST, exact PR commit and status rollup                                                             |
 | gitlab         | pull, discussions, pipelines, approvals                                  | GitLab REST v4, exact MR head pipeline                                                                                 |
@@ -65,6 +65,8 @@ Enable only the desired names in `actions`. Providers load on demand. A disabled
 | azure          | pull, reviewers, threads                                                 | Azure DevOps Services, HTTPS origin with org/project/\_git/repo                                                        |
 | omp            | Tool registration and optional PR guard                                  | OMP TypeBox tool schemas                                                                                               |
 | fabric         | Versioned provider discovery and optional PR guard                       | Unmodified Fabric registry                                                                                             |
+
+`version` plans the next release from the Git checkout; see [versioning](docs/versioning.md).
 
 Vendor list actions default to the first page. See [forge review reads](docs/forge-reviews.md) for pagination and authentication. All PR/MR actions use a positive integer `pr`. Supply a token **environment variable name** via `tokenEnv` for REST adapters. GitHub.com also recognizes GH_TOKEN and GITHUB_TOKEN. Without a token or provider, GitHub reviews use anonymous REST and other GitHub reads use the signed-in gh session when fallback is enabled. Configure tokenEnv for authenticated Enterprise HTTPS or private REST reads with fallback disabled. Validate self-managed hostnames before granting credentials. Network requests reject redirects. Failed requests throw, or produce a blocked readiness result. This is a read-side integration. Existing OMP or external tools own publishing, PR creation and merge operations.
 
