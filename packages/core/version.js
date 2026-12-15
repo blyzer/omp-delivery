@@ -192,16 +192,6 @@ const commitId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 // colocated exports tags there only on `jj git export`, and fetched tags sit
 // under refs/jj/remote-tags/. `jj` must already pass --no-pager and
 // --color never.
-// Git's %s: the first paragraph of the message, its lines joined by spaces.
-function subject(description) {
-  const lines = description.split("\n");
-  while (lines.length && !lines[0].trim()) lines.shift();
-  const end = lines.findIndex((line) => !line.trim());
-  return (end < 0 ? lines : lines.slice(0, end))
-    .map((line) => line.trim())
-    .join(" ");
-}
-
 export async function readJjVersion(jj, ctx, options = {}) {
   const prefix = options.tagPrefix ?? "v";
   // Snapshot the working copy once, then read every revision at that one
@@ -278,25 +268,50 @@ export async function readJjVersion(jj, ctx, options = {}) {
     " ~ merges() ~ root()";
   const log = (revset, template) =>
     end ? read("--limit", String(LIMIT + 1), "-r", revset, "-T", template) : "";
-  // One line per commit: its id and its whole description as JSON, so the
-  // subject and breaking-change footers are read exactly as Git reads them.
+  // One line per commit: its id and the first paragraph of its description
+  // as JSON, cut in jj so that long bodies are never read. Git's %s skips
+  // leading blank lines, ends at the first blank line (spaces, tabs and
+  // carriage returns only) and joins the lines, each trimmed at the end.
   const entries = [];
-  const breaking = new Set();
   for (const line of (
-    await log(range, 'commit_id ++ " " ++ description.escape_json() ++ "\\n"')
+    await log(
+      range,
+      'commit_id ++ " " ++ description' +
+        '.replace(regex:"^(?:[ \\t\\r]*\\n)+", "")' +
+        '.replace(regex:"(?s)\\n[ \\t\\r]*(?:\\n.*)?$", "")' +
+        '.escape_json() ++ "\\n"',
+    )
   )
     .split("\n")
     .filter(Boolean)) {
     const space = line.indexOf(" ");
     const hash = line.slice(0, space);
-    const description = JSON.parse(line.slice(space + 1));
+    let paragraph;
+    try {
+      paragraph = JSON.parse(line.slice(space + 1));
+    } catch {}
     check(
-      commitId.test(hash) && typeof description === "string",
+      commitId.test(hash) && typeof paragraph === "string",
       "Invalid JJ commit",
     );
-    entries.push(hash + " " + subject(description));
-    if (/^BREAKING[ -]CHANGE: /m.test(description)) breaking.add(hash);
+    const subject = paragraph
+      .split("\n")
+      .map((part) => part.replace(/[ \t\r]+$/, ""))
+      .join(" ");
+    entries.push(hash + " " + subject);
   }
+  // Breaking-change footers anywhere in the body, matched after a newline
+  // only, as Git's --grep matches them.
+  const breaking = new Set(
+    (
+      await log(
+        "(" + range + ') & description(regex:"(?m)^BREAKING[ -]CHANGE: ")',
+        'commit_id ++ "\\n"',
+      )
+    )
+      .split("\n")
+      .filter(Boolean),
+  );
   const root = await jj(ctx, "--ignore-working-copy", "root");
   return summarize(root, latest, entries, breaking, options);
 }

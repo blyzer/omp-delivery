@@ -394,6 +394,72 @@ test(
   },
 );
 test(
+  "JJ and Git plan the same commits the same way",
+  { skip: !jjFound },
+  async (t) => {
+    const { parent, jj, commit } = jjScratch(t, true);
+    const cwd = join(parent, "repo");
+    const git = (...args) =>
+      execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    const read = (vcs) =>
+      delivery({ vcs, actions: ["version"] }).invoke("version", {}, { cwd });
+    commit("chore: base");
+    const messages = [
+      // Git's %s keeps leading whitespace, so these are not features.
+      "  feat: a",
+      "\tfeat: a",
+      "feat:\n  a",
+      // A footer counts only after a newline, as Git's --grep reads it.
+      "chore: a\rBREAKING CHANGE: x",
+      "chore: a\u2028BREAKING CHANGE: x",
+      "chore: a\r\nBREAKING CHANGE: x",
+      "\n\n  \nfix: a  \r\n \nbody",
+      "feat(scope)\n!: a",
+      "chore: a\n \nfeat: b",
+    ];
+    let n = 0;
+    for (const message of messages) {
+      git("tag", "v1.0." + n++, "HEAD");
+      commit(message);
+      const [fromGit, fromJj] = [await read("git"), await read("jj")];
+      assert.deepEqual(
+        [fromJj.tag, fromJj.next, fromJj.commits],
+        [fromGit.tag, fromGit.next, fromGit.commits],
+        JSON.stringify(message),
+      );
+    }
+  },
+);
+test("JJ version never reads whole bodies", { skip: !jjFound }, async (t) => {
+  const { cwd, jj, commit, version } = jjScratch(t, false);
+  commit("fix: base");
+  jj("tag", "set", "v1.0.0", "-r", "@-");
+  // 5 MB of bodies: more than the 4 MiB a command's output may hold.
+  const body = "release note ".repeat(400) + "\n";
+  for (let i = 0; i < 12; i++) {
+    writeFileSync(join(cwd, "big" + i), "x");
+    execFileSync(
+      "jj",
+      [
+        "--config",
+        "user.name=Test",
+        "--config",
+        "user.email=test@example.invalid",
+        "describe",
+        "--stdin",
+      ],
+      {
+        cwd,
+        input: "feat: " + i + "\n\n" + body.repeat(100),
+        stdio: ["pipe", "ignore", "ignore"],
+      },
+    );
+    jj("new");
+  }
+  const result = await version();
+  assert.deepEqual(summary(result), ["v1.0.0", "1.1.0", "minor", 12]);
+});
+test(
   "version reads tags fetched into a JJ clone and colocated checkouts",
   { skip: !jjFound },
   async (t) => {
