@@ -86,6 +86,9 @@ test("protect only the pinned fork, including when gh prefers upstream", async (
     "bash -c 'gh pr create --fill'",
     "git push &&\\\n  gh pr create",
     "gh \\\n  pr create",
+    // A second call on the same line is checked too.
+    "gh pr list; gh pr create",
+    "gh pr list && gh api -X POST repos/parent/r/pulls",
     "gh api repos/parent/r/pulls -f head=me:x -f base=main",
     "gh api -X POST repos/parent/r/pulls --input pr.json",
     "gh api --method=POST repos/parent/r/pulls",
@@ -159,6 +162,7 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     // glab api can open a merge request without -R.
     "glab api projects/fork%2Fr/merge_requests -f source_branch=x -f target_branch=main",
     "glab api -X POST projects/123/merge_requests --input mr.json",
+    "glab mr list; glab api -X POST projects/123/merge_requests",
     "glab api graphql -f query='mutation { mergeRequestCreate(input: {}) { errors } }'",
     "'glab' api --method=POST projects/1/merge_requests",
     "glab api graphql -f query='mutation($p:ID!){mergeRequestCreate(input:{projectPath:$p}){errors}}'",
@@ -230,11 +234,180 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     await onHost("glab mr create -R https://gitlab.example/fork/r"),
     undefined,
   );
+  // A ( inside quotes or after $ ends the parsed segment early, so a later
+  // -R would be missed; such calls are refused.
+  for (const command of [
+    `glab mr create -R https://gitlab.example/fork/r --title "a (b" -R https://gitlab.example/parent/r`,
+    `glab mr create -R https://gitlab.example/fork/r --title $(echo x) -R https://gitlab.example/parent/r`,
+    `glab mr create -R https://gitlab.example/fork/r --title a\\;b -R https://gitlab.example/parent/r`,
+    // Anything that could add words to the call.
+    `glab mr create -R https://gitlab.example/fork/r $EXTRA`,
+    `glab mr create -R https://gitlab.example/fork/r {-R,https://gitlab.example/parent/r}`,
+    "echo -R https://gitlab.example/parent/r | xargs glab mr create -R https://gitlab.example/fork/r",
+    "bash -c 'glab mr create -R https://gitlab.example/fork/r'",
+  ])
+    assert.ok((await onHost(command))?.block, command);
   assert.throws(
     () =>
       delivery({ ...config, forge: "bitbucket", actions: [], protectPR: true }),
-    /GitHub or GitLab/,
+    /GitHub, GitLab, Forgejo or Azure/,
   );
+});
+test("refuse Forgejo pull requests opened with tea", async (t) => {
+  const { cwd, config, git } = repo(t);
+  git("remote", "set-url", "origin", "https://codeberg.org/fork/r.git");
+  const app = delivery({
+    ...config,
+    forge: "forgejo",
+    actions: [],
+    protectPR: true,
+  });
+  const run = (command) =>
+    app.guard({ toolName: "bash", input: { command } }, { cwd });
+  for (const command of [
+    // tea's host comes from a login that the command cannot pin.
+    "tea pulls create --repo fork/r --head x --title t",
+    "tea pr create --login codeberg --repo fork/r --head x",
+    "tea pull create -l codeberg -r fork/r --head x",
+    "tea pr c -r fork/r --head x",
+    "tea --debug pr create",
+    "tea pr create",
+    "tea pr create --agit --topic x",
+    "GITEA_INSTANCE_URL=https://codeberg.org GITEA_TOKEN=x tea pr create -r fork/r",
+    // Wrappers and quoted names.
+    '"tea" pr create -r fork/r',
+    "te\\a pr create",
+    "env XDG_CONFIG_HOME=/tmp tea pr create",
+    "command tea pulls create",
+    "echo `tea pr create`",
+    "bash -c 'tea pr create'",
+    "git push && /usr/bin/tea pr create",
+    "tea pr list; tea pr create",
+    "tea pr create \\\n  --repo fork/r",
+    // tea api POSTs whenever a body is given.
+    "tea api /repos/fork/r/pulls -f title=t -f head=x -f base=main",
+    "tea api -X POST repos/{owner}/{repo}/pulls -d @pr.json",
+    "tea api --method=POST /repos/fork/r/pulls",
+    "tea api -X=POST /repos/fork/r/pulls",
+    "tea api /repos/fork/r/pulls -F draft=true",
+    "tea api '/repos/fork/r/pulls' --data '{\"title\":\"x (y)\"}'",
+    "'tea' api -X POST /repos/fork/r/pulls",
+    "tea api -X POST $ENDPOINT -d @pr.json",
+  ])
+    assert.ok((await run(command))?.block, command);
+  for (const command of [
+    "tea pr list",
+    "tea pulls",
+    "tea pr 3",
+    "tea pr checkout 3",
+    "tea api /repos/fork/r/pulls",
+    "tea api -X GET /repos/fork/r/pulls",
+    "tea api /repos/fork/r/pulls/3/reviews -f body=hi",
+    "gh pr create --fill",
+    "glab mr create",
+    "echo tea",
+    "mytea pr create",
+  ])
+    assert.equal(await run(command), undefined, command);
+  assert.equal(
+    await app.guard(
+      { toolName: "github", input: { op: "pr_create", repo: "x/y" } },
+      { cwd },
+    ),
+    undefined,
+  );
+});
+test("protect Azure pull requests to the pinned repository only", async (t) => {
+  const { cwd, config, git } = repo(t);
+  git("remote", "set-url", "origin", "https://dev.azure.com/org/team/_git/r");
+  const app = delivery({
+    ...config,
+    forge: "azure",
+    repo: "org/team/r",
+    actions: [],
+    protectPR: true,
+  });
+  const run = (command) =>
+    app.guard({ toolName: "bash", input: { command } }, { cwd });
+  const org = "https://dev.azure.com/org";
+  const pinned = `--organization ${org} --project team --repository r`;
+  for (const command of [
+    // Missing values fall back to git detection or az devops defaults.
+    "az repos pr create --source-branch x",
+    `az repos pr create --org ${org} --project team`,
+    `az repos pr create --org ${org} -r r`,
+    "az repos pr create -p team -r r --detect false",
+    // Wrong organization, project or repository.
+    "az repos pr create --org https://dev.azure.com/evil -p team -r r",
+    `az repos pr create --org ${org} -p other -r r`,
+    `az repos pr create --org ${org} -p team -r fork`,
+    "az repos pr create --org https://evil.visualstudio.com -p team -r r",
+    `az repos pr create --org ${org}/team -p team -r r`,
+    // argparse keeps the last value, accepts prefixes and attached values.
+    `az repos pr create ${pinned} -r upstream`,
+    `az repos pr create ${pinned} --repo upstream`,
+    `az repos pr create ${pinned} --organization=https://dev.azure.com/evil`,
+    `az repos pr create ${pinned} --orga https://dev.azure.com/evil`,
+    `az repos pr create ${pinned} -pother`,
+    `az repos pr create ${pinned} -yr upstream`,
+    `az repos pr create --org ${org} -pteam -r r`,
+    `az repos pr create ${pinned} \\\n  -r upstream`,
+    // Expansions and file values cannot be checked.
+    "az repos pr create --org $ORG -p team -r r",
+    `az repos pr create --org ${org} -p team -r "$(echo r)"`,
+    `az repos pr create --org ${org} -p team -r @repo.txt`,
+    // A segment cut short by a quoted or escaped separator.
+    `az repos pr create ${pinned} --title "a (b" -r upstream`,
+    `az repos pr create ${pinned} --title "a; b" -r upstream`,
+    `az repos pr create ${pinned} --title a\\;b -r upstream`,
+    `az repos pr create ${pinned} --title "fix (x)"`,
+    // Anything that could add words to the call.
+    `az repos pr create ${pinned} $EXTRA`,
+    `az repos pr create ${pinned} {-r,upstream}`,
+    `az repos pr create ${pinned} --title "$T"`,
+    `echo -r upstream | xargs az repos pr create ${pinned}`,
+    `bash -c 'az repos pr create ${pinned}'`,
+    `find . -exec az repos pr create ${pinned} {} +`,
+    // Wrappers, quoted names and the git aliases.
+    `"az" repos pr create ${pinned}`,
+    `a\\z repos pr create ${pinned}`,
+    "env AZURE_DEVOPS_EXT_PAT=x az repos pr create",
+    "echo `az repos pr create`",
+    "bash -c 'az repos pr create'",
+    `az repos pr create ${pinned}; az repos pr create -r upstream`,
+    `git pr create ${pinned}`,
+    "git repo pr create",
+    // REST calls that can open a pull request.
+    "az devops invoke --area git --resource pullRequests --route-parameters project=team repositoryId=r --http-method POST --in-file pr.json",
+    "az devops invoke --area git --resource $RES --http-method POST --in-file pr.json",
+    "az rest --method post --url https://dev.azure.com/org/team/_apis/git/repositories/r/pullrequests?api-version=7.1 --body @pr.json",
+    "'az' rest -m POST -u https://dev.azure.com/org/team/_apis/git/repositories/r/pullRequests",
+  ])
+    assert.ok((await run(command))?.block, command);
+  for (const command of [
+    `az repos pr create ${pinned}`,
+    `az repos pr create --org ${org}/ -p team -r r --source-branch x --target-branch main`,
+    `az repos pr create --organization=${org} --project=team --repository=r`,
+    `az repos pr create --org '${org}' -p "team" -r r --detect true --title "fix x"`,
+    `AZURE_DEVOPS_EXT_PAT=x az repos pr create ${pinned} \\\n  --draft`,
+    "az repos pr list",
+    "az repos pr show --id 3",
+    "az devops invoke --area git --resource pullRequests --route-parameters project=team repositoryId=r",
+    "az rest --url https://dev.azure.com/org/team/_apis/git/repositories/r/pullrequests",
+    "gh pr create --fill",
+    "tea pr create",
+    "echo az",
+    "baz repos pr create",
+  ])
+    assert.equal(await run(command), undefined, command);
+  git(
+    "remote",
+    "set-url",
+    "--push",
+    "origin",
+    "https://dev.azure.com/org/team/_git/upstream",
+  );
+  assert.ok((await run(`az repos pr create ${pinned}`)).block);
 });
 test("identity and time-bounded reuse require a live matching pull", async (t) => {
   const { cwd, config, git } = repo(t);

@@ -1,18 +1,20 @@
 # Pull request guard
 
-`protectPR: true` installs a hook on the agent's tool calls that checks pull and merge request creation for GitHub and GitLab. Enabling it for Bitbucket, Forgejo or Azure is an error. Those forges have read-side target validation only.
+`protectPR: true` installs a hook on the agent's tool calls that checks pull and merge request creation for GitHub, GitLab, Forgejo and Azure DevOps. Enabling it for Bitbucket is an error: Bitbucket has no official CLI to check, so it has read-side target validation only.
 
 Every allowed creation also requires the pinned checkout root and agreement between the origin fetch and push URLs and the pinned destination. A mismatch or an unavailable origin blocks the call.
 
 ## How commands are read
 
-Both forges read Bash commands the same way:
+All forges read Bash commands the same way:
 
 - **Segments:** a command is split at `;`, `&`, `|`, `(`, `)` and newlines, and each segment is checked.
-- **Anywhere in a segment:** `gh` or `glab` is matched anywhere in a segment, so calls through `env`, `command`, `sudo`, backticks or `bash -c` are seen.
+- **Anywhere in a segment:** `gh`, `glab`, `tea` or `az` is matched anywhere in a segment, so calls through `env`, `command`, `sudo`, backticks or `bash -c` are seen. Every call on a line is checked, not only the first.
 - **Continued lines:** a backslash at the end of a line is joined with the next line first.
 - **Quoted names:** a command name written with quotes or backslashes, such as `"gh"` or `g\h`, runs the same program, so it is treated as the bare name.
-- **API reads:** `gh api` and `glab api` send GET unless a method is given (`-X`, `--method`) or fields are passed (`-f`, `-F`, `--field`, `--raw-field`, `--input`). Only those writing calls count as creating a request. An `api` call is read to the end of its line, because a quoted value such as a GraphQL `mutation($x: ID!)` or a title with `;` or `(` in it would otherwise hide what follows. A write later on the same line can therefore block an `api` read of the collection; put such calls on separate lines.
+- **API reads:** `gh api`, `glab api` and `tea api` send GET unless a method is given (`-X`, `--method`) or a body is passed (`-f`, `-F`, `-d`, `--field`, `--Field`, `--raw-field`, `--input`, `--data`). Only those writing calls count as creating a request. An `api` call is read to the end of its line, because a quoted value such as a GraphQL `mutation($x: ID!)` or a title with `;` or `(` in it would otherwise hide what follows. A write later on the same line can therefore block an `api` read of the collection; put such calls on separate lines.
+
+- **Allowed calls must be plain:** a `glab mr create` or `az repos pr create` call is allowed only if nothing could change its arguments after the check. Only variable assignments, `env`, `command`, `exec`, `sudo`, `nohup`, `time` and a path to the program may precede it in its segment, so `xargs`, `find -exec` and `bash -c '...'` forms are blocked. Its arguments must not contain `$`, backticks, `*`, `?`, `[` or `{`, even inside quotes, and its segment must not be cut short by a separator inside quotes, after a backslash or opening `$(`. A title such as `"fix (x)"` therefore blocks the call; set it without those characters.
 
 ## GitHub
 
@@ -48,6 +50,38 @@ Text that merely mentions `gh pr create`, such as an `echo` or a commit message,
 
 Bare and host-prefixed paths are refused because glab reads `x/y/project` as `HOST/OWNER/PROJECT` only when `x` is a configured host, and as `GROUP/NAMESPACE/PROJECT` otherwise. A bare path uses the default host, which `GITLAB_HOST` sets. A full URL always keeps its own host. `GITLAB_REPO` applies only when `--repo` is absent, so it cannot redirect an allowed call.
 
+## Forgejo
+
+tea cannot be pinned to a host from the command line, so pull requests cannot be opened with it. Open them outside the agent, then check them with the read-side actions, which compare the origin with the pinned destination.
+
+| Bash command                                                                                       | Result  |
+| -------------------------------------------------------------------------------------------------- | ------- |
+| `tea pulls create` (or `tea pull`, `tea pr`, and the `c` alias), with any flags                    | Blocked |
+| `tea api` writing to a repository's `pulls` collection, or any `tea api` call holding an expansion | Blocked |
+| `tea pr list`, `tea pr 3`, `tea pr checkout`                                                       | Allowed |
+| `tea api` reads, and writes elsewhere such as reviews on an existing pull request                  | Allowed |
+
+tea picks the host from a login, not from `--repo`. `--login` (`-l`) names a login stored in tea's config under `$XDG_CONFIG_HOME/tea`, which the command can redirect. Without it, `GITEA_INSTANCE_URL` with `GITEA_TOKEN` or `GH_TOKEN` from the environment wins, then the login whose URL matches the git remote that `--remote` (`-R`) or the configured default names, then the default login. `--repo` (`-r`) is read as a local checkout path when such a directory exists. None of these can be proved from the command, so every creation is refused. `--agit` creates the pull request through `git push`, and is refused with the rest.
+
+## Azure DevOps
+
+`az repos pr create` is allowed only when it names the pinned organization, project and repository, each exactly once. For `repo: org/project/repo`:
+
+| Bash command                                                                                                        | Result  |
+| ------------------------------------------------------------------------------------------------------------------- | ------- |
+| `az repos pr create --organization https://dev.azure.com/org --project project --repository repo`                   | Allowed |
+| The same with `--org`, `-p`, `-r`, `--name=value`, a trailing `/` on the URL, and branch, title or `--detect` flags | Allowed |
+| A missing `--organization`, `--project` or `--repository`                                                           | Blocked |
+| A value naming another organization, project or repository, or an organization URL in another form                  | Blocked |
+| More than one flag for the same value, including prefixes such as `--orga` and attached values such as `-pother`    | Blocked |
+| A value az would expand or read from a file: a variable, command substitution, glob or `@file`                      | Blocked |
+| An `az` command name written with quotes or backslashes                                                             | Blocked |
+| The `git pr create` and `git repo pr create` aliases installed by `az devops configure --use-git-aliases`           | Blocked |
+| `az devops invoke` or `az rest` writing to pull requests: a `POST`, `PUT` or `PATCH`, a body, or an expansion       | Blocked |
+| `az repos pr list`, `az repos pr show`, and `az devops invoke` or `az rest` reads                                   | Allowed |
+
+All three values are required because az fills a missing one from elsewhere. Without `--organization`, az detects the organization, project and repository from the git remote unless `--detect false` is given, and falls back to the defaults set with `az devops configure --defaults`. An explicit organization turns detection off, and explicit values replace the defaults, so `--detect` cannot override an allowed call. argparse keeps the last of repeated flags and accepts unambiguous prefixes of long names, so every flag that could set a value is counted. Project and repository names are compared exactly; names given as IDs are blocked.
+
 ## Limits
 
 The hook applies to the host session, so scope it to a specific project. It is not a permission system. It cannot see:
@@ -55,4 +89,5 @@ The hook applies to the host session, so scope it to a specific project. It is n
 - a command name held in a variable (`$G pr create`) or produced by substitution (`$(which gh)`)
 - shell aliases, functions and scripts
 - a GraphQL query read from a file (`gh api graphql -F query=@q.graphql`, or the same with `glab api`), since only a query written in the command is checked for `createPullRequest` or `mergeRequestCreate`
-- API calls made by other clients, later hook rewrites, pushes or other CLIs
+- an API path held in a variable for `gh api` or `glab api`
+- API calls made by other clients such as `curl`, later hook rewrites, pushes (including Forgejo AGit pushes to `refs/for/*` and GitLab push options that open a merge request) or other CLIs

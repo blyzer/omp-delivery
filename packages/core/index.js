@@ -158,8 +158,8 @@ export function delivery(options, overrides = {}) {
   const actions = new Set(c.actions);
   if (c.protectPR)
     check(
-      ["github", "gitlab"].includes(c.forge),
-      "PR interception currently requires GitHub or GitLab",
+      ["github", "gitlab", "forgejo", "azure"].includes(c.forge),
+      "PR interception currently requires GitHub, GitLab, Forgejo or Azure",
     );
   const needsForge =
     [...actions].some(
@@ -429,16 +429,148 @@ export function delivery(options, overrides = {}) {
       apiCreates(args, line, "merge_requests", "mergeRequestCreate"),
     );
   }
+  // Whether an allowed-looking call can be read as written: the call that
+  // starts at `start` in `text` with arguments `segment`, followed by the
+  // character `next`. It cannot when
+  // - something before it in its segment could change its arguments
+  //   (`xargs`, `bash -c '...'`, `find -exec`): only variable assignments,
+  //   `env`, `command`, `exec`, `sudo`, `nohup`, `time` and a path may precede it;
+  // - the segment was cut short by a separator the shell would not split at:
+  //   one inside quotes (odd quote count), escaped with a backslash, or
+  //   opening a substitution such as `$(...)`;
+  // - it holds anything the shell would expand into extra words: variables,
+  //   substitutions, globs or braces, quoted or not.
+  function checkable(text, start, segment, next) {
+    const prefix = text
+      .slice(0, start)
+      .split(/[;&|()\n`]/)
+      .pop();
+    return (
+      /^\s*(?:(?:[A-Za-z_]\w*=[^\s$`"'\\]*|env|command|exec|sudo|nohup|time)\s+)*(?:[^\s$`"'\\]*\/)?$/.test(
+        prefix,
+      ) &&
+      next !== "(" &&
+      !/\\$/.test(segment) &&
+      !/[$`*?[{]/.test(segment) &&
+      (segment.match(/"/g) ?? []).length % 2 === 0 &&
+      (segment.match(/'/g) ?? []).length % 2 === 0
+    );
+  }
+  // tea (Forgejo and Gitea) opens a pull request with `tea pulls create`
+  // (aliases `pull`, `pr` and `c`). Its host comes from a login: one named by
+  // --login and stored in tea's config, the GITEA_INSTANCE_URL environment
+  // login, the login matching a git remote, or the default login. None of
+  // those can be read from the command, so every such call is refused, as
+  // are `tea api` writes to a repository's pulls collection.
+  function teaCreates(command) {
+    const text = joinLines(command);
+    return teaCreatesIn(text) || teaCreatesIn(unquote(text));
+  }
+  function teaCreatesIn(text) {
+    for (const [args, line] of invocations(text, "tea")) {
+      if (
+        /^(?:\S+\s+)*?(?:pulls?|pr)\s+(?:\S+\s+)*?(?:create|c)(?![^\s`"'])/i.test(
+          args,
+        )
+      )
+        return true;
+      if (
+        /^(?:\S+\s+)*?api\s/i.test(args) &&
+        (apiCreates(args, line, "pulls", "\0") || /[$`]/.test(line))
+      )
+        return true;
+    }
+    return false;
+  }
+  // Azure DevOps: `az repos pr create`, or the git aliases `git pr create`
+  // and `git repo pr create` that `az devops configure --use-git-aliases`
+  // installs. An explicit --organization stops az from detecting the
+  // organization, project and repository from the git remote, and explicit
+  // values replace `az devops configure` defaults, so all three must be
+  // given and match the pin.
+  function azCreates(text) {
+    const calls = [];
+    for (const [args, line, start] of invocations(text, "az"))
+      if (
+        /^(?:\S+\s+)*?repos\s+(?:\S+\s+)*?pr\s+(?:\S+\s+)*?create(?![^\s`"'])/i.test(
+          args,
+        )
+      )
+        calls.push([args, line[args.length], start]);
+    return calls;
+  }
+  function azAliasCreates(text) {
+    return [...invocations(text, "git")].some(([args]) =>
+      /^(?:\S+\s+)*?(?:repo\s+)?pr\s+(?:\S+\s+)*?create(?![^\s`"'])/i.test(
+        args,
+      ),
+    );
+  }
+  // `az devops invoke` and `az rest` can POST a pull request. Either is
+  // refused when its line mentions pull requests, or holds an expansion that
+  // could name them, and uses a writing method, a body, or an expansion.
+  function azApiCreates(text) {
+    return [...invocations(text, "az")].some(
+      ([args, line]) =>
+        /^(?:\S+\s+)*?(?:rest|devops\s+(?:\S+\s+)*?invoke)(?![^\s`"'])/i.test(
+          args,
+        ) &&
+        /pullrequest|[$`]/i.test(line) &&
+        /\b(?:post|put|patch)\b|(?:^|\s)(?:--in|--b|-b)|[$`]/i.test(line),
+    );
+  }
+  // The single value of an az (argparse) option. argparse lets the last
+  // occurrence win, accepts unambiguous prefixes of long names and attached
+  // short values such as -pNAME, so every token that could set the option
+  // is counted, and only a lone `--name VALUE`, `--name=VALUE` or
+  // `-x VALUE` is accepted.
+  function azValue(tokens, names, short) {
+    const flags = tokens
+      .map((token, i) => [token, i])
+      .filter(([token]) => {
+        if (token.startsWith("--")) {
+          const name = token.slice(2).split("=")[0];
+          return names.some((n) => n.startsWith(name));
+        }
+        return new RegExp("^-[^-]*" + short).test(token);
+      });
+    if (flags.length !== 1) return null;
+    const [[token, i]] = flags;
+    const eq = names.find((n) => token.startsWith("--" + n + "="));
+    const value =
+      token === "-" + short || names.some((n) => token === "--" + n)
+        ? tokens[i + 1]
+        : eq
+          ? token.slice(eq.length + 3)
+          : null;
+    const plain = value?.replace(/^(["'])(.*)\1$/, "$2");
+    return plain == null || /[$`*?[\]{}~\\"'@]/.test(plain) ? null : plain;
+  }
+  function pinnedAzure(args) {
+    const parts = c.repo.split("/");
+    if (parts.length !== 3) return false;
+    const [org, project, repo] = parts;
+    const tokens = args.trim().split(/\s+/);
+    const url = azValue(tokens, ["organization", "org"], "\0");
+    return (
+      url?.replace(/\/+$/, "") === "https://" + c.host + "/" + org &&
+      azValue(tokens, ["project"], "p") === project &&
+      azValue(tokens, ["repository"], "r") === repo
+    );
+  }
   // Every call of `tool`: its arguments up to the next shell separator, and
   // the rest of its line. Separators inside quotes (a GraphQL `mutation($x)`
   // or a field value such as "fix (x)") would end the first early, so api
   // calls are checked against the whole line.
   function* invocations(text, tool) {
     const call = new RegExp(
-      "(?:^|[^\\w.-])" + tool + "(?:\\.exe)?\\s+([^;&|()\\n]*)([^\\n]*)",
+      "(?:^|[^\\w.-])" +
+        tool +
+        "(?:\\.exe|\\.cmd)?\\s+([^;&|()\\n]*)(?=([^\\n]*))",
       "gi",
     );
-    for (const [, args, rest] of text.matchAll(call)) yield [args, args + rest];
+    for (const m of text.matchAll(call))
+      yield [m[1], m[1] + m[2], m.index + (/^[^\w.-]/.test(m[0]) ? 1 : 0)];
   }
   // `<tool> api` creating an entry in `collection`: gh and glab both send GET
   // unless a method is given or fields are passed, so reads stay allowed.
@@ -448,10 +580,12 @@ export function delivery(options, overrides = {}) {
     if (!/^(?:\S+\s+)*?api\s/i.test(args)) return false;
     args = line;
     if (args.includes(mutation)) return true;
-    const method = /(?:^|\s)(?:-X\s*|--method[=\s]+)(\w+)/i.exec(args)?.[1];
+    const method = /(?:^|\s)(?:-X[=\s]*|--method[=\s]+)(\w+)/i.exec(args)?.[1];
     const writes = method
       ? !/^get$/i.test(method)
-      : /(?:^|\s)(?:-[fF]|--field|--raw-field|--input)(?:[\s=]|$)/.test(args);
+      : /(?:^|\s)(?:-[fFd]|--[fF]ield|--raw-field|--input|--data)(?:[\s=]|$)/.test(
+          args,
+        );
     return (
       writes &&
       new RegExp("/" + collection + "/?(?:$|[\\s?\"';&|)])", "i").test(args)
@@ -492,14 +626,79 @@ export function delivery(options, overrides = {}) {
             };
           if (!creates.length) return;
           try {
-            for (const [, segment] of creates)
+            for (const m of creates)
               check(
-                pinnedGitLab(glabRepo(segment)),
+                checkable(
+                  command,
+                  m.index + m[0].search(/glab/i),
+                  m[1],
+                  command[m.index + m[0].length],
+                ) && pinnedGitLab(glabRepo(m[1])),
                 "Pass -R https://" +
                   c.host +
                   "/" +
                   c.repo +
                   " to glab mr create",
+              );
+            scope(ctx);
+            await target(ctx);
+          } catch (e) {
+            return { block: true, reason: e.message };
+          }
+          return;
+        }
+        if (c.forge === "forgejo") {
+          if (event.toolName === "bash" && teaCreates(input.command))
+            return {
+              block: true,
+              reason:
+                "tea cannot be pinned to " +
+                c.host +
+                " from the command line, so pull requests cannot be opened with tea; open them outside the agent and check them with the target action",
+            };
+          return;
+        }
+        if (c.forge === "azure") {
+          if (event.toolName !== "bash") return;
+          const command = joinLines(input.command);
+          const [org, project, repo] = c.repo.split("/");
+          const usage =
+            "az repos pr create --organization https://" +
+            c.host +
+            "/" +
+            org +
+            " --project " +
+            project +
+            " --repository " +
+            repo;
+          if (azApiCreates(command) || azApiCreates(unquote(command)))
+            return {
+              block: true,
+              reason:
+                "Create pull requests with " +
+                usage +
+                "; az devops invoke and az rest calls that create one cannot be checked",
+            };
+          if (azAliasCreates(command) || azAliasCreates(unquote(command)))
+            return {
+              block: true,
+              reason: "Create pull requests with " + usage,
+            };
+          const creates = azCreates(command);
+          // An az call hidden by quotes or backslashes in its name cannot
+          // be parsed reliably, so any such call is refused.
+          if (azCreates(unquote(command)).length !== creates.length)
+            return {
+              block: true,
+              reason:
+                "Write az repos pr create without quotes in the command name",
+            };
+          if (!creates.length) return;
+          try {
+            for (const [args, next, start] of creates)
+              check(
+                checkable(command, start, args, next) && pinnedAzure(args),
+                "Pass " + usage + " to az repos pr create",
               );
             scope(ctx);
             await target(ctx);
