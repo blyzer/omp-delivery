@@ -352,11 +352,19 @@ try {
     ];
     runJJ(...author, "new", "root()", "-m", "base");
     writeFileSync(join(cwd, "example"), "base");
-    runJJ("bookmark", "create", "pushed-base", "-r", "@");
+    runJJ(...author, "bookmark", "create", "pushed-base", "-r", "@");
     runJJ(...author, "new", "-m", "top");
     writeFileSync(join(cwd, "example"), "top");
-    runJJ("bookmark", "create", "local-top", "-r", "@");
-    runJJ("git", "push", "--remote", "pushed", "--bookmark", "pushed-base");
+    runJJ(...author, "bookmark", "create", "local-top", "-r", "@");
+    runJJ(
+      ...author,
+      "git",
+      "push",
+      "--remote",
+      "pushed",
+      "--bookmark",
+      "pushed-base",
+    );
     assert.deepEqual(
       (await inspect("stack"))
         .slice(0, 2)
