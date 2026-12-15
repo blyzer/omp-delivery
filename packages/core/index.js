@@ -133,12 +133,16 @@ export function delivery(options, overrides = {}) {
     v === undefined ||
       (v !== null &&
         typeof v === "object" &&
+        Object.getPrototypeOf(v) === Object.prototype &&
         Object.keys(v).every((k) =>
           ["tagPrefix", "initialVersion"].includes(k),
         ) &&
         (v.tagPrefix === undefined || typeof v.tagPrefix === "string") &&
         (v.initialVersion === undefined ||
-          /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v.initialVersion))),
+          (typeof v.initialVersion === "string" &&
+            /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(
+              v.initialVersion,
+            )))),
     "versioning may set tagPrefix and an x.y.z initialVersion",
   );
   validateRoutes(c.routes, overrides, special);

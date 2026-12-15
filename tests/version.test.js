@@ -39,6 +39,27 @@ test("the Unreleased section is found and counted", () => {
     section: true,
     entries: 0,
   });
+  // Linked headings, a BOM, and lines that are not entries.
+  const linked = [
+    "\uFEFF## [Unreleased](https://example.invalid/compare/v1...HEAD)",
+    "### Added",
+    "- one",
+    "  - nested",
+    "* * *",
+    "<!-- - hidden -->",
+    "```",
+    "- in code",
+    "## not a heading",
+    "```",
+    "- two",
+    "## [1.0.0]",
+    "- old",
+  ].join("\n");
+  assert.deepEqual(unreleased(linked), { section: true, entries: 2 });
+  assert.deepEqual(unreleased("## [Unreleased][]\n- a\n"), {
+    section: true,
+    entries: 1,
+  });
   assert.deepEqual(unreleased("# Changelog\n## 1.0.0\n"), {
     section: false,
     entries: 0,
@@ -120,6 +141,100 @@ test("version reads tags and commits from the checkout", async (t) => {
   git("tag", "3.0.0");
   assert.equal((await version(app({ tagPrefix: "" }))).next, "3.0.0");
 
-  for (const bad of [{ tagPrefix: 1 }, { initialVersion: "1.0" }, { x: 1 }])
+  for (const bad of [
+    { tagPrefix: 1 },
+    { initialVersion: "1.0" },
+    { initialVersion: ["1.2.3"] },
+    { x: 1 },
+  ])
     assert.throws(() => app(bad), /versioning/);
+  assert.throws(() => app([]), /versioning/);
+});
+// A temporary repository with an identity and no signing.
+function scratch(t) {
+  const cwd = mkdtempSync(join(tmpdir(), "version-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }));
+  const git = (args, input) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "tag.gpgsign=false",
+        ...args,
+      ],
+      { cwd, encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 },
+    ).trim();
+  git(["init", "-q"]);
+  const version = (versioning) =>
+    delivery({ root: cwd, actions: ["version"], versioning }).invoke(
+      "version",
+      {},
+      { cwd },
+    );
+  return { cwd, git, version };
+}
+test("version ignores output settings and odd commit bodies", async (t) => {
+  const { git, version } = scratch(t);
+  // No commit yet: nothing to plan from, but no failure either.
+  const unborn = await version({ initialVersion: "1.0.0" });
+  assert.deepEqual([unborn.bump, unborn.next], ["initial", "1.0.0"]);
+
+  git(["commit", "--allow-empty", "-qm", "feat: a"]);
+  for (const tag of ["v0.1.0", "v0.2.0", "v0.3.0"]) git(["tag", tag]);
+  // Columns would print several tag names on one line.
+  git(["config", "column.ui", "always"]);
+  git(["config", "log.showSignature", "true"]);
+  // A body holding separator characters stays one commit.
+  git(["commit", "--allow-empty", "-qm", "docs: a\n\nbody \x1e feat: x \x1f"]);
+  // A hyphenated footer is breaking; below 1.0.0 that raises the minor.
+  git([
+    "commit",
+    "--allow-empty",
+    "-qm",
+    "fix: b\n\nBREAKING-CHANGE: removed c",
+  ]);
+  const result = await version();
+  assert.equal(result.tag, "v0.3.0");
+  assert.deepEqual(result.commits, {
+    total: 2,
+    breaking: 1,
+    features: 0,
+    fixes: 0,
+  });
+  assert.deepEqual([result.bump, result.next], ["minor", "0.4.0"]);
+});
+test("version reads long histories with large bodies", async (t) => {
+  const { git, version } = scratch(t);
+  // 2100 commits with 3 KB bodies: about 6 MB of messages, more than the
+  // 4 MB a single command may print.
+  const body = "x".repeat(3000);
+  let stream = "";
+  for (let i = 1; i <= 2100; i++) {
+    const message =
+      (i === 2100 ? "feat: last" : "chore: " + i) + "\n\n" + body + "\n";
+    stream +=
+      "commit refs/heads/main\nmark :" +
+      i +
+      "\ncommitter T <t@example.invalid> " +
+      (1700000000 + i) +
+      " +0000\n" +
+      "data " +
+      Buffer.byteLength(message) +
+      "\n" +
+      message +
+      (i > 1 ? "from :" + (i - 1) + "\n" : "") +
+      "\n";
+  }
+  git(["fast-import", "--quiet"], stream);
+  git(["checkout", "-q", "main"]);
+  const result = await version();
+  assert.equal(result.truncated, true);
+  assert.equal(result.commits.total, 2000);
+  assert.equal(result.commits.features, 1);
 });

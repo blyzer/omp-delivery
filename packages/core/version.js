@@ -5,8 +5,6 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const LIMIT = 2000;
-const SEP = "\x1f";
-const END = "\x1e";
 
 // "v1.2.3" -> [1, 2, 3]. Pre-release and build tags are not release points.
 export function parseTag(name, prefix) {
@@ -59,44 +57,96 @@ export function plan(current, levels) {
   return { bump, next: next.join("."), commits };
 }
 
-// Whether CHANGELOG.md has an Unreleased section, and how many entries
-// ("- " or "* " lines) it holds.
+// Whether CHANGELOG.md has an Unreleased section, and how many top-level
+// entries ("- " or "* " at the start of a line) it holds. Headings may link
+// ("## [Unreleased](...)" or "## [Unreleased][]"); fenced code, HTML
+// comments, nested bullets and rules ("* * *") are not entries.
 export function unreleased(text) {
-  const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((x) => /^##\s+\[?unreleased\]?\s*$/i.test(x));
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const heading = /^#{1,2}\s+\[?unreleased\]?(?:\(.*\)|\[\])?\s*$/i;
+  const start = lines.findIndex((x) => heading.test(x));
   if (start < 0) return { section: false, entries: 0 };
   let entries = 0;
+  let fenced = false;
+  let comment = false;
   for (const line of lines.slice(start + 1)) {
-    if (/^##\s/.test(line)) break;
-    if (/^\s*[-*]\s+\S/.test(line)) entries++;
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced) continue;
+    if (comment || /^\s*<!--/.test(line)) {
+      comment = !line.includes("-->");
+      continue;
+    }
+    if (/^#{1,2}\s/.test(line)) break;
+    if (/^[-*]\s+\S/.test(line) && !/^([-*])(\s*\1){2,}\s*$/.test(line))
+      entries++;
   }
   return { section: true, entries };
 }
 
 export async function readVersion(git, ctx, options = {}) {
   const prefix = options.tagPrefix ?? "v";
-  const tags = (await git(ctx, "tag", "--merged", "HEAD", "--list"))
-    .split("\n")
-    .map((name) => ({ name, version: parseTag(name, prefix) }))
-    .filter((x) => x.version)
-    .sort((a, b) => newer(b.version, a.version));
+  // Ignore user settings that change what these commands print: columns,
+  // signature checks and pagers would otherwise mix into the output.
+  const read = (...args) =>
+    git(ctx, "-c", "log.showSignature=false", "-c", "column.ui=never", ...args);
+  // A repository with no commit yet has no history to plan from.
+  let born = true;
+  try {
+    await read("rev-parse", "--verify", "--quiet", "HEAD^{commit}");
+  } catch {
+    ctx.signal?.throwIfAborted();
+    born = false;
+  }
+  const tags = born
+    ? (
+        await read(
+          "for-each-ref",
+          "--merged=HEAD",
+          "--format=%(refname:strip=2)",
+          "refs/tags/",
+        )
+      )
+        .split("\n")
+        .map((name) => ({ name, version: parseTag(name, prefix) }))
+        .filter((x) => x.version)
+        .sort((a, b) => newer(b.version, a.version))
+    : [];
   const latest = tags[0];
-  const log = await git(
-    ctx,
-    "log",
-    "--no-merges",
-    "--max-count=" + (LIMIT + 1),
-    "--format=%s" + SEP + "%b" + END,
-    latest ? "refs/tags/" + latest.name + "..HEAD" : "HEAD",
+  const range = latest ? "refs/tags/" + latest.name + "..HEAD" : "HEAD";
+  // One line per commit: its hash and subject (%s never holds a newline).
+  // Bodies are not read in full, so large release notes cannot overflow the
+  // output limit; commits with a breaking-change footer are found by grep.
+  const log = (...extra) =>
+    born
+      ? read(
+          "log",
+          "--no-merges",
+          "--max-count=" + (LIMIT + 1),
+          ...extra,
+          range,
+          "--",
+        )
+      : "";
+  const entries = (await log("--format=%H %s")).split("\n").filter(Boolean);
+  const breaking = new Set(
+    (
+      await log(
+        "--format=%H",
+        "--extended-regexp",
+        "--grep=^BREAKING[ -]CHANGE: ",
+      )
+    )
+      .split("\n")
+      .filter(Boolean),
   );
-  const entries = log
-    .split(END)
-    .map((x) => x.replace(/^\n/, ""))
-    .filter(Boolean);
   const truncated = entries.length > LIMIT;
-  const levels = entries.slice(0, LIMIT).map((x) => {
-    const [subject, body] = x.split(SEP);
-    return classify(subject, body);
+  const levels = entries.slice(0, LIMIT).map((line) => {
+    const space = line.indexOf(" ");
+    const hash = line.slice(0, space);
+    return breaking.has(hash) ? "major" : classify(line.slice(space + 1));
   });
   const root = await git(ctx, "rev-parse", "--show-toplevel");
   const path = join(root, "CHANGELOG.md");

@@ -12,7 +12,16 @@ export function fromMcp(client, tools) {
   return bindMcp(
     client,
     tools,
-    ["root", "head", "tree", "strictStatus", "status", "diff", "origin"],
+    [
+      "root",
+      "head",
+      "tree",
+      "strictStatus",
+      "status",
+      "diff",
+      "origin",
+      "version",
+    ],
     "Git",
   );
 }
