@@ -151,7 +151,16 @@ pub struct StackRow {
 }
 
 #[napi]
-pub async fn jj_stack(cwd: String) -> napi::Result<Vec<StackRow>> {
+pub async fn jj_stack(cwd: String, depth: Option<f64>) -> napi::Result<Vec<StackRow>> {
+    // Take a JS number as is: napi's u32 conversion would truncate 1.5 and
+    // wrap 2**32 + 3 into range.
+    let depth = depth.unwrap_or(20.0);
+    if depth.fract() != 0.0 || !(1.0..=1000.0).contains(&depth) {
+        return Err(napi::Error::from_reason(
+            "Stack depth must be an integer from 1 to 1000",
+        ));
+    }
+    let depth = depth as u64;
     blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let ws = load(&cwd)?;
@@ -160,8 +169,8 @@ pub async fn jj_stack(cwd: String) -> napi::Result<Vec<StackRow>> {
                 .view()
                 .get_wc_commit_id(ws.workspace_name())
                 .context("Workspace has no working copy")?;
-            // Match ancestors(@, 20) across every parent, including merges.
-            let window = ResolvedRevsetExpression::commit(head.clone()).ancestors_range(0..20);
+            // Match ancestors(@, depth) across every parent, including merges.
+            let window = ResolvedRevsetExpression::commit(head.clone()).ancestors_range(0..depth);
             let revset = window.clone().evaluate(repo.as_ref())?;
             let view = repo.view();
             let pushed: Vec<_> = view

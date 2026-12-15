@@ -9,6 +9,8 @@ import {
   positive,
   cursor,
   cursorPattern,
+  maxStackDepth,
+  stackDepth,
 } from "omp-delivery-contracts";
 export { vcsResolver } from "./discovery.js";
 import { validateRoutes, verificationRoute } from "./routing.js";
@@ -64,6 +66,13 @@ const cursorPR = {
       pattern: cursorPattern,
     },
   },
+};
+const stackSchema = {
+  type: "object",
+  properties: {
+    depth: { type: "integer", minimum: 1, maximum: maxStackDepth },
+  },
+  additionalProperties: false,
 };
 const evidenceActions = ["claim", "verify", "freshness", "readiness"];
 export function settings() {
@@ -311,7 +320,9 @@ export function delivery(options, overrides = {}) {
         ? pagedPR
         : prActions.has(name)
           ? prSchema
-          : empty,
+          : c.vcs === "jj" && name === "stack"
+            ? stackSchema
+            : empty,
   }));
   async function invoke(name, args = {}, ctx) {
     check(actions.has(name), "Disabled action " + name);
@@ -323,6 +334,13 @@ export function delivery(options, overrides = {}) {
       check(cursored(name), "Cursor is only accepted by Bitbucket activity");
       check(args.page === undefined, "Pass either page or cursor, not both");
       cursor(args.cursor);
+    }
+    if (args.depth !== undefined) {
+      check(
+        c.vcs === "jj" && name === "stack",
+        "Depth is only accepted by the JJ stack action",
+      );
+      stackDepth(args.depth);
     }
     if (name === "target") return target(ctx);
     if (vcsMethods.includes(name)) return call(c.vcs, name, args, ctx);

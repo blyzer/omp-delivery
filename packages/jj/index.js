@@ -5,7 +5,7 @@ import {
   remotes,
   readJjVersion,
 } from "omp-delivery-core";
-import { check } from "omp-delivery-contracts";
+import { check, stackDepth } from "omp-delivery-contracts";
 export { fromMcp } from "./provider.js";
 import { isAbsolute } from "node:path";
 const jj = (ctx, ...args) =>
@@ -81,13 +81,13 @@ function resolver(options, ctx) {
         cli: () => jj(ctx, "op", "log", "--limit", "15", "--no-graph"),
       },
       stack: {
-        cli: () =>
+        cli: ({ depth = 20 } = {}) =>
           jj(
             ctx,
             "log",
             "--no-graph",
             "-r",
-            "ancestors(@, 20)",
+            "ancestors(@, " + stackDepth(depth) + ")",
             "-T",
             "builtin_log_oneline",
           ),
@@ -132,7 +132,11 @@ export function create(options = {}) {
     bookmarks: action("bookmarks"),
     workspaces: action("workspaces"),
     operations: action("operations"),
-    stack: action("stack"),
+    stack: async (args = {}, ctx) =>
+      resolver(options, ctx).read(
+        "stack",
+        args.depth === undefined ? {} : { depth: stackDepth(args.depth) },
+      ),
     origin: action("origin"),
     version: action("version"),
   };
