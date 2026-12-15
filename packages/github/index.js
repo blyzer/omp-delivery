@@ -1,6 +1,6 @@
 import { run, api, bindMcp } from "omp-delivery-core";
 import {
-  branch,
+  branchName,
   check,
   project,
   positive,
@@ -159,9 +159,9 @@ export function create(config) {
         ci,
         url: p.url,
         draft: p.isDraft,
-        base: branch(p.baseRefName),
-        head: branch(p.headRefName),
-        trunk: branch(repo.defaultBranchRef?.name),
+        base: branchName(p.baseRefName),
+        head: branchName(p.headRefName),
+        trunk: branchName(repo.defaultBranchRef?.name),
         review: p.reviewDecision,
         // reviewDecision is null when the branch rules require no review,
         // so approval cannot be told from it then.

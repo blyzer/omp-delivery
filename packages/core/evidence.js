@@ -67,7 +67,7 @@ export async function evidence(action, c, ctx, snapshot, pull, checkRunner) {
       // there does not deliver it. The configured trunk wins over the one
       // the forge reports.
       if (extra.includes("stack")) {
-        const trunk = branch(c.trunk) ?? pull.trunk;
+        const trunk = branch(c.trunk?.trim()) ?? pull.trunk;
         if (!pull.base || !trunk) blockers.push("stack-unknown");
         else if (pull.base !== trunk) blockers.push("stacked");
       }

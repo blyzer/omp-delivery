@@ -95,7 +95,11 @@ export async function optional(ctx, read) {
     if (ctx.signal?.aborted) throw e;
   }
 }
-// The branch name from a full ref such as refs/heads/main.
+// A branch name as a forge reports it, or undefined when it is missing.
+export const branchName = (x) => (typeof x === "string" && x ? x : undefined);
+// The branch name from a full ref such as refs/heads/main. Only Azure and
+// the configured trunk use full refs; other forges report bare names, so a
+// branch literally named "refs/heads/main" is not mistaken for main there.
 export const branch = (ref) =>
   typeof ref === "string" && ref
     ? ref.replace(/^refs\/heads\//, "")

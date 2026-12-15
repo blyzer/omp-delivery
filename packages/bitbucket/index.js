@@ -1,6 +1,6 @@
 import { api } from "omp-delivery-core";
 import {
-  branch,
+  branchName,
   check,
   ci,
   cursor,
@@ -63,9 +63,9 @@ export function create(c) {
         ? await optional(ctx, () => get(ctx, ""))
         : undefined;
       return {
-        base: branch(p.destination?.branch?.name),
-        head: branch(p.source?.branch?.name),
-        trunk: branch(repo?.mainbranch?.name),
+        base: branchName(p.destination?.branch?.name),
+        head: branchName(p.source?.branch?.name),
+        trunk: branchName(repo?.mainbranch?.name),
         open: p.state === "OPEN",
         revision,
         url: p.links.html.href,

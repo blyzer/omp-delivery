@@ -573,6 +573,11 @@ test("the stack check blocks PRs that do not target trunk", async (t) => {
     ).blockers,
     [],
   );
+  // Surrounding spaces in the configured trunk are ignored.
+  assert.deepEqual(
+    (await result(app({ trunk: " main " }), { base: "main" })).blockers,
+    [],
+  );
   for (const trunk of ["", "  ", 3])
     assert.throws(() => app({ trunk }), /trunk/);
 });

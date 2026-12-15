@@ -201,6 +201,7 @@ test("forges report base, head and trunk for the stack check", async () => {
     { values: [{ state: "SUCCESSFUL", key: "k" }] },
   ]);
   assert.deepEqual(bb.fields, ["a", "b", "main"]);
+  assert.equal(bb.urls[1], "/2.0/repositories/team/project");
 
   const az = await read(
     azure,
@@ -218,6 +219,38 @@ test("forges report base, head and trunk for the stack check", async () => {
     ],
   );
   assert.deepEqual(az.fields, ["a", "b", "main"]);
+  assert.equal(az.urls[2], "/org/team/_apis/git/repositories/project");
+  // A configured trunk saves the request; Bitbucket and Azure skip it too.
+  const bbRows = () => [
+    {
+      state: "OPEN",
+      source: { commit: { hash: revision }, branch: { name: "b" } },
+      destination: { branch: { name: "a" } },
+      links: { html: { href: "x" } },
+    },
+    { values: [{ state: "SUCCESSFUL", key: "k" }] },
+  ];
+  const bbNamed = await read(
+    bitbucket,
+    { repo, ...stack, trunk: "main" },
+    "api.bitbucket.org",
+    bbRows(),
+  );
+  assert.ok(!bbNamed.urls.includes("/2.0/repositories/team/project"));
+  const azNamed = await read(
+    azure,
+    { repo: "org/" + repo, ...stack, trunk: "main" },
+    "dev.azure.com",
+    [
+      {
+        status: "active",
+        targetRefName: "refs/heads/a",
+        lastMergeSourceCommit: { commitId: revision },
+      },
+      { value: [] },
+    ],
+  );
+  assert.equal(azNamed.urls.length, 2);
 
   // Forgejo carries the default branch on the base repository.
   const fj = await read(forgejo, { repo, ...stack }, "codeberg.org", [
@@ -239,6 +272,27 @@ test("forges report base, head and trunk for the stack check", async () => {
   };
   const partial = await gitlab({ repo, ...stack }).pull({ pr: 1 }, ctx);
   assert.deepEqual([partial.base, partial.trunk], ["feature-a", undefined]);
+  // An aborted call still throws instead of leaving trunk unknown.
+  const controller = new AbortController();
+  const aborting = {
+    signal: controller.signal,
+    fetch: async (url) => {
+      if (url.pathname.endsWith("/merge_requests/1")) return Response.json(mr);
+      controller.abort();
+      throw controller.signal.reason;
+    },
+  };
+  await assert.rejects(gitlab({ repo, ...stack }).pull({ pr: 1 }, aborting), {
+    name: "AbortError",
+  });
+  // Only Azure reports full refs; a bare-name forge keeps the name as is.
+  const literal = await read(
+    gitlab,
+    { repo, ...stack, trunk: "main" },
+    "gitlab.com",
+    [{ ...mr, target_branch: "refs/heads/main" }],
+  );
+  assert.equal(literal.fields[0], "refs/heads/main");
 });
 test("GitHub reports base, head and default branch", async () => {
   const commit = {
@@ -254,6 +308,7 @@ test("GitHub reports base, head and default branch", async () => {
   const ctx = {
     run: async (_, args) => {
       assert.match(args.join(" "), /baseRefName headRefName/);
+      assert.match(args.join(" "), /defaultBranchRef\{name\}/);
       return JSON.stringify({
         data: {
           repository: {

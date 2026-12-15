@@ -1,6 +1,6 @@
 import { api } from "omp-delivery-core";
 import {
-  branch,
+  branchName,
   needsTrunk,
   optional,
   project,
@@ -31,9 +31,9 @@ export function create(c) {
         ? await optional(ctx, () => get(ctx, ""))
         : undefined;
       return {
-        base: branch(mr.target_branch),
-        head: branch(mr.source_branch),
-        trunk: branch(repo?.default_branch),
+        base: branchName(mr.target_branch),
+        head: branchName(mr.source_branch),
+        trunk: branchName(repo?.default_branch),
         approved:
           typeof approvals?.approved === "boolean"
             ? approvals.approved

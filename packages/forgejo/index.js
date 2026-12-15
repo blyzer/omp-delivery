@@ -1,5 +1,5 @@
 import { api } from "omp-delivery-core";
-import { branch, project, positive } from "omp-delivery-contracts";
+import { branchName, project, positive } from "omp-delivery-contracts";
 export function route() {
   return { route: "https" };
 }
@@ -23,9 +23,9 @@ export function create(c) {
         open: p.state === "open",
         revision,
         url: p.html_url,
-        base: branch(p.base?.ref),
-        head: branch(p.head?.ref),
-        trunk: branch(p.base?.repo?.default_branch),
+        base: branchName(p.base?.ref),
+        head: branchName(p.head?.ref),
+        trunk: branchName(p.base?.repo?.default_branch),
         draft: typeof p.draft === "boolean" ? p.draft : undefined,
         ci:
           status.sha !== revision || !status.total_count
