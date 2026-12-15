@@ -27,3 +27,7 @@ At 31e0901, `npm test` runs 63 cases. Without jj on PATH, 3 JJ cases skip; CI se
 - Native Git and JJ inspection and the prebuilt installer.
 
 Remote providers are still exercised with response fixtures, not live accounts. In particular, the Bitbucket `ctx` cursor (which the specification doesn't document) and status paging, Azure threads and the GitLab guard's handling of real `glab` invocations have not been tried against live accounts.
+
+## OMP 19.6.1
+
+The host test was run against Fabric 712ed99 with OMP and pi-natives upgraded to 19.6.1. Its native Git binding follows `refs/replace`, unlike 19.2.1 and the CLI's `--no-replace-objects`, so the snapshot of a commit with a replacement reported the replacement's tree. Delivery now checks `refs/replace/<commit>` through the binding and uses the CLI in that case; the host test fails without that check on 19.6.1 and passes with it, and still passes on 19.2.1. CI runs the host test on both releases.

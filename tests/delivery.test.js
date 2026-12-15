@@ -468,7 +468,8 @@ test("legacy Git imports share the core adapter and ignore replacement trees", a
     const handle = (await nativeRepo(cwd, "git")).asGit();
     const head = await handle.headSha();
     assert.equal(head, git("rev-parse", "HEAD"));
-    assert.equal(await handle.resolveRef(head + "^{tree}"), original);
+    // OMP 19.6 bindings follow the replacement; Delivery must detect it.
+    assert.equal(await handle.refExists("refs/replace/" + head), true);
   }
   assert.equal((await legacy.create().snapshot({}, { cwd })).tree, original);
 });

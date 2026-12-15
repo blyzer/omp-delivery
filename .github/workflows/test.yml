@@ -83,6 +83,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - run: npm run format:check
   host:
+    # Oldest and newest supported OMP; keep in step with peerDependencies.
+    strategy:
+      fail-fast: false
+      matrix:
+        omp: ["19.2.1", "19.6.1"]
+    name: host (OMP ${{ matrix.omp }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -100,6 +106,10 @@ jobs:
           bun-version: 1.4.5
       - run: npm ci --offline --ignore-scripts
       - run: bun install --frozen-lockfile
+        working-directory: fabric-host
+      - name: Install OMP ${{ matrix.omp }}
+        if: matrix.omp != '19.2.1'
+        run: bun add -d --exact @oh-my-pi/pi-coding-agent@${{ matrix.omp }} @oh-my-pi/pi-natives@${{ matrix.omp }}
         working-directory: fabric-host
       - run: bun scripts/host-test.js fabric-host
       - uses: ./.github/actions/build-native

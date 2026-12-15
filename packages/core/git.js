@@ -47,10 +47,15 @@ function resolver(options, ctx) {
         cli: () => git(ctx, "rev-parse", "--verify", "HEAD"),
       },
       tree: {
+        // OMP 19.6 bindings follow refs/replace, which the CLI disables with
+        // --no-replace-objects. Use the CLI when the commit is replaced.
         omp: ({ handle }) =>
           handle?.resolveRef &&
-          (({ revision }) =>
-            handle.resolveRef(revision + "^{tree}", ctx.signal)),
+          handle.refExists &&
+          (async ({ revision }) =>
+            (await handle.refExists("refs/replace/" + revision, ctx.signal))
+              ? git(ctx, "rev-parse", revision + "^{tree}")
+              : handle.resolveRef(revision + "^{tree}", ctx.signal)),
         cli: ({ revision }) => git(ctx, "rev-parse", revision + "^{tree}"),
       },
       // Independently confirm HEAD and include untracked files and submodules.
