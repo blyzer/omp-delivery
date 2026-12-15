@@ -304,30 +304,258 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish", "su"]);
 const TOOLS = new Set(["gh", "glab", "tea", "az", "git"]);
 const PYTHON = /^(?:python[\d.]*w?|py)$/;
 // Programs that run another program with words they fill in.
-const RUNNERS = new Set(["xargs", "parallel", "find", "rush", "xe"]);
-// The placeholders a runner fills in: {} and parallel's {.}, {1} and the
-// like, and the strings set with -I, -J, -i or --replace.
-function placeholders(words) {
-  const out = [];
-  if (!words.some((w) => !w.dynamic && RUNNERS.has(base(w.text)))) return out;
-  out.push("{}");
-  for (let i = 0; i < words.length; i++) {
-    const t = words[i].text;
-    if (t === "-I" || t === "-J") out.push(words[i + 1]?.text ?? "");
-    else if (/^-[IJ]./.test(t)) out.push(t.slice(2));
-    else if (/^-i./.test(t)) out.push(t.slice(2));
-    else if (t.startsWith("--replace=")) out.push(t.slice(10));
+const RUNNERS = new Set(["xargs", "parallel", "sem", "find", "rush", "xe"]);
+// Placeholders that cannot be known: every word may be one.
+export const ANY = "\0any";
+// Each runner's options, as its own parser reads them: short letters that
+// take a value (`valued`), take one only when attached (`optional`), or take
+// none (`flags`), and long names (v: value, o: optional value, f: none).
+// parallel uses Getopt::Long, where an optional value may also be the next
+// word, and both accept unique prefixes of long names.
+const XARGS = {
+  valued: "adEIJLnPRsS",
+  optional: "eil",
+  flags: "0oprtx",
+  longs: {
+    "arg-file": "v",
+    delimiter: "v",
+    eof: "o",
+    replace: "o",
+    "max-lines": "o",
+    "max-args": "v",
+    "max-procs": "v",
+    "max-chars": "v",
+    "process-slot-var": "v",
+    null: "f",
+    interactive: "f",
+    "no-run-if-empty": "f",
+    verbose: "f",
+    exit: "f",
+    "open-tty": "f",
+    "show-limits": "f",
+    help: "f",
+    version: "f",
+  },
+};
+const PARALLEL = {
+  valued: "aCdEIjLnNPS",
+  optional: "il",
+  flags: "0gkmpqrtuvX",
+  nextOptional: true,
+  longs: Object.fromEntries([
+    ...[
+      "arg-file",
+      "arg-sep",
+      "arg-file-sep",
+      "basefile",
+      "block",
+      "block-size",
+      "colsep",
+      "delay",
+      "delimiter",
+      "env",
+      "halt",
+      "jobs",
+      "joblog",
+      "limit",
+      "load",
+      "max-args",
+      "max-replace-args",
+      "memfree",
+      "nice",
+      "results",
+      "retries",
+      "return",
+      "rpl",
+      "sshlogin",
+      "sshloginfile",
+      "tag-string",
+      "tagstring",
+      "termseq",
+      "timeout",
+      "tmpdir",
+      "transferfile",
+      "workdir",
+      "id",
+    ].map((n) => [n, "v"]),
+    ...["replace", "max-lines", "eof"].map((n) => [n, "o"]),
+    ...[
+      "bar",
+      "bg",
+      "citation",
+      "dry-run",
+      "eta",
+      "fg",
+      "group",
+      "help",
+      "keep-order",
+      "lb",
+      "line-buffer",
+      "linebuffer",
+      "no-run-if-empty",
+      "null",
+      "pipe",
+      "pipe-part",
+      "plain",
+      "progress",
+      "quote",
+      "semaphore",
+      "shuf",
+      "tag",
+      "ungroup",
+      "verbose",
+      "version",
+      "will-cite",
+      "xargs",
+    ].map((n) => [n, "f"]),
+  ]),
+};
+// The placeholder an option sets, from its name and value.
+function holderOf(name, value) {
+  if (name === "I" || name === "J") return value;
+  if (name === "i" || name === "replace") return value || "{}";
+  if (name === "rpl") return String(value ?? "").split(/\s/)[0];
+  return undefined;
+}
+// Read a runner's options from words[at + 1]. Returns { start, holders }:
+// where its command starts, and its placeholders, or ANY when an option is
+// unknown or the words cannot be read.
+function runnerOptions(spec, words, at) {
+  const holders = ["{}"];
+  let any = false;
+  const add = (h) => {
+    if (h === undefined) return;
+    if (h) holders.push(h);
+    else any = true;
+  };
+  let i = at + 1;
+  for (; i < words.length; i++) {
+    const w = words[i];
+    const t = w.text;
+    if (w.dynamic && t.startsWith("-")) any = true;
+    if (t === "--") {
+      i++;
+      break;
+    }
+    if (t.startsWith("--")) {
+      const [name, ...rest] = t.slice(2).split("=");
+      const value = rest.length ? rest.join("=") : undefined;
+      const names = Object.keys(spec.longs);
+      const found = names.includes(name)
+        ? [name]
+        : names.filter((n) => n.startsWith(name));
+      if (found.length !== 1) {
+        any = true;
+        continue;
+      }
+      const kind = spec.longs[found[0]];
+      if (kind === "v") add(holderOf(found[0], value ?? words[++i]?.text));
+      else if (kind === "o") {
+        let v = value;
+        if (
+          v === undefined &&
+          spec.nextOptional &&
+          words[i + 1] &&
+          !words[i + 1].text.startsWith("-")
+        )
+          v = words[++i].text;
+        add(holderOf(found[0], v));
+      }
+      continue;
+    }
+    if (t.length > 1 && t.startsWith("-")) {
+      for (let k = 1; k < t.length; k++) {
+        const c = t[k];
+        const attached = t.slice(k + 1);
+        if (spec.valued.includes(c)) {
+          add(holderOf(c, attached || words[++i]?.text));
+          break;
+        }
+        if (spec.optional.includes(c)) {
+          let v = attached;
+          if (
+            !v &&
+            spec.nextOptional &&
+            words[i + 1] &&
+            !words[i + 1].text.startsWith("-")
+          )
+            v = words[++i].text;
+          add(holderOf(c, v));
+          break;
+        }
+        if (!spec.flags.includes(c)) any = true;
+      }
+      continue;
+    }
+    break;
   }
-  return out.filter(Boolean);
+  return { starts: [i], holders: any ? ANY : holders };
+}
+// The runners in a command's words: where each starts its command, and
+// its placeholders. find runs the word after each -exec; rush and xe are
+// read with any option unknown.
+function runners(words, parallelEnv) {
+  const out = [];
+  for (let j = 0; j < words.length; j++) {
+    if (words[j].dynamic) continue;
+    const name = base(words[j].text);
+    if (!RUNNERS.has(name)) continue;
+    if (name === "find") {
+      const starts = [];
+      for (let k = j + 1; k < words.length; k++)
+        if (/^-(?:exec|execdir|ok|okdir)$/.test(words[k].text))
+          starts.push(k + 1);
+      out.push({ at: j, starts, holders: ["{}"] });
+    } else if (name === "xargs")
+      out.push({ at: j, ...runnerOptions(XARGS, words, j) });
+    else if (name === "parallel" || name === "sem") {
+      const r = runnerOptions(PARALLEL, words, j);
+      out.push({ at: j, ...r, holders: parallelEnv ? ANY : r.holders });
+    } else {
+      const r = runnerOptions(
+        { valued: "", optional: "", flags: "", longs: {} },
+        words,
+        j,
+      );
+      out.push({ at: j, starts: r.starts, holders: ANY });
+    }
+  }
+  return out;
+}
+// Programs that only run the next one, with their options.
+const PASSING = new Set([
+  ...Object.keys(WRAPPERS),
+  "timeout",
+  "setsid",
+  "ionice",
+  "chrt",
+  "taskset",
+]);
+// The index of the program a command starting at `i` runs, past wrappers,
+// their options and values, and assignments.
+function programAt(words, i) {
+  while (words[i] && !words[i].dynamic) {
+    const t = words[i].text;
+    if (PASSING.has(base(t)) || /^[A-Za-z_]\w*=/.test(t) || /^-/.test(t)) i++;
+    else if (/^\d/.test(t) && PASSING.has(base(words[i - 1]?.text ?? ""))) i++;
+    else break;
+  }
+  return i;
+}
+// Placeholders together: ANY if either is.
+function both(a = [], b = []) {
+  return a === ANY || b === ANY ? ANY : [...a, ...b];
 }
 // Whether a word holds a placeholder.
 export function holds(text, holders = []) {
   return (
+    holders === ANY ||
     /\{[^{}]*\}/.test(text) ||
     /^:::/.test(text) ||
     holders.some((h) => text.includes(h))
   );
 }
+
 // A command with more words than this is not read; callers refuse it.
 const MAX_WORDS = 4096;
 
@@ -372,9 +600,11 @@ function script(name, args) {
 // a here-document. Text that cannot be read is reported as
 // { program: null }: a program named by a variable is a documented limit,
 // and `overflow` marks text nested too deep or too long to read.
-export function calls(text, depth = 0, steady) {
+export function calls(text, depth = 0, steady, outer) {
   text = String(text ?? "");
   steady ??= !resets(text);
+  // Placeholders of a runner whose script or command text this is.
+  const parallelEnv = /\bPARALLEL\s*\+?=/.test(text);
   const out = [];
   const overflow = () =>
     out.push({
@@ -389,9 +619,18 @@ export function calls(text, depth = 0, steady) {
     overflow();
     return out;
   }
-  const read = (inner, mark) => {
-    for (const call of calls(inner, depth + 1, steady))
-      out.push(mark ? { ...call, direct: false, indirect: mark } : call);
+  const read = (inner, mark, holders) => {
+    for (const call of calls(inner, depth + 1, steady, holders))
+      out.push(
+        mark
+          ? {
+              ...call,
+              direct: false,
+              indirect: call.indirect === "args" ? "args" : mark,
+              ...(holders ? { holders: both(call.holders, holders) } : {}),
+            }
+          : call,
+      );
   };
   const { commands, nested, texts } = lex(text, steady);
   for (const inner of nested) read(inner);
@@ -441,44 +680,53 @@ export function calls(text, depth = 0, steady) {
     const rest = words.slice(i);
     if (!rest.length) continue;
     const [program, ...args] = rest;
+    const call = (name, from, mark, holders) =>
+      out.push({
+        program: name,
+        args: rest.slice(from + 1),
+        direct: !mark && direct,
+        words: rest.slice(from),
+        ...(mark ? { indirect: mark } : {}),
+        ...(holders ? { holders } : {}),
+      });
+    // A placeholder of the runner whose script this is, where the program
+    // stands, may be any program.
+    const first = programAt(rest, 0);
+    if (outer && rest[first] && holds(rest[first].text, outer))
+      for (const tool of TOOLS) call(tool, first, "args", outer);
     if (program.dynamic)
       out.push({ program: null, args, direct: false, words: rest });
     else out.push({ program: base(program.text), args, direct, words: rest });
     // What a program runs in turn: a shell's script, the az CLI started
     // through Python, and a program named later in the words (xargs gh ...,
     // find -exec gh ..., timeout 5 bash -c ...), which runs with arguments
-    // that cannot all be checked.
-    const holders = placeholders(rest);
+    // that cannot all be checked. A runner's placeholders apply to its own
+    // command, and one where that command's program stands may be any
+    // program.
+    const found = runners(rest, parallelEnv);
+    const runnerOf = (j) => found.findLast((r) => r.at < j);
+    const programs = new Set(
+      found.flatMap((r) => r.starts.map((k) => programAt(rest, k))),
+    );
     for (let j = 0; j < rest.length; j++) {
+      const r = runnerOf(j);
+      const holders = r ? both(r.holders, outer) : outer;
       if (rest[j].dynamic) continue;
       const name = base(rest[j].text);
       const after = rest.slice(j + 1);
-      if (j > 0 && TOOLS.has(name))
-        out.push({
-          program: name,
-          args: after,
-          direct: false,
-          words: rest.slice(j),
-          indirect: "args",
-          holders,
-        });
-      // A placeholder a runner may fill in with any program's name.
-      else if (j > 0 && holders.length && holds(rest[j].text, holders))
-        for (const tool of TOOLS)
-          out.push({
-            program: tool,
-            args: after,
-            direct: false,
-            words: rest.slice(j),
-            indirect: "args",
-            holders,
-          });
+      if (j > 0 && TOOLS.has(name)) call(name, j, "args", holders);
+      else if (r && programs.has(j) && holds(rest[j].text, r.holders))
+        for (const tool of TOOLS) call(tool, j, "args", holders);
       if (SHELLS.has(name) || name === "eval") {
         const run = script(name, after);
         if (run) {
           if (run.some((w) => w.dynamic))
             out.push({ program: null, args: [], words: [], direct: false });
-          read(run.map((w) => w.text).join(" "), j > 0 ? "args" : undefined);
+          read(
+            run.map((w) => w.text).join(" "),
+            j > 0 ? "args" : undefined,
+            j > 0 ? holders : outer,
+          );
           // The script's words are read; go on after them.
           j = rest.indexOf(run.at(-1) ?? rest[j]);
         }
@@ -494,18 +742,24 @@ export function calls(text, depth = 0, steady) {
               ? after[m + 1]?.text
               : after[m].text.slice(2);
         if (/^azure\.cli(?:\.|$)/.test(module ?? ""))
-          out.push({
-            program: "az",
-            args: after.slice(after[m].text === "-m" ? m + 2 : m + 1),
-            direct: direct && j === 0,
-            words: rest.slice(j),
-            indirect: j > 0 ? "args" : undefined,
-          });
+          call(
+            "az",
+            j + (after[m].text === "-m" ? m + 2 : m + 1),
+            j > 0 ? "args" : undefined,
+            j > 0 ? holders : undefined,
+          );
       }
     }
     // Quoted text with spaces, such as a message or a script for another
-    // interpreter or a remote shell, is read as a command too.
-    for (const w of rest) if (/\s/.test(w.text)) read(w.text, "text");
+    // interpreter or a remote shell, is read as a command too; in a
+    // runner's command it is a command the runner may complete.
+    for (let j = 0; j < rest.length; j++)
+      if (/\s/.test(rest[j].text)) {
+        const r = runnerOf(j);
+        if (r && j >= Math.min(...r.starts))
+          read(rest[j].text, "args", both(r.holders, outer));
+        else read(rest[j].text, "text", outer);
+      }
   }
   for (const inner of texts) read(inner, "text");
   return out;
