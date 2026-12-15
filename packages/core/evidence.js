@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { check, positive } from "omp-delivery-contracts";
+import { branch, check, positive } from "omp-delivery-contracts";
 import { run } from "./io.js";
 const digest = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -63,6 +63,14 @@ export async function evidence(action, c, ctx, snapshot, pull, checkRunner) {
         blockers.push(
           pull.approved === false ? "not-approved" : "approval-unknown",
         );
+      // A stacked PR targets another PR's branch, not trunk; merging it
+      // there does not deliver it. The configured trunk wins over the one
+      // the forge reports.
+      if (extra.includes("stack")) {
+        const trunk = branch(c.trunk?.trim()) ?? pull.trunk;
+        if (!pull.base || !trunk) blockers.push("stack-unknown");
+        else if (pull.base !== trunk) blockers.push("stacked");
+      }
     }
     return {
       ready: !blockers.length,
@@ -71,6 +79,7 @@ export async function evidence(action, c, ctx, snapshot, pull, checkRunner) {
       verifiedRevision: record?.revision ?? null,
       reused: !!sameTree && !blockers.length,
       ci: pull?.ci,
+      base: pull?.base,
       certificate: record?.id,
     };
   }

@@ -1,5 +1,11 @@
 import { api } from "omp-delivery-core";
-import { project, positive } from "omp-delivery-contracts";
+import {
+  branchName,
+  needsTrunk,
+  optional,
+  project,
+  positive,
+} from "omp-delivery-contracts";
 export function route() {
   return { route: "https" };
 }
@@ -17,14 +23,17 @@ export function create(c) {
       // A failed approvals read leaves approval unknown, which the readiness
       // check reports as approval-unknown rather than a CI problem.
       const approvals = c.readinessChecks?.includes("approval")
-        ? await get(
-            ctx,
-            "/merge_requests/" + positive(pr) + "/approvals",
-          ).catch((e) => {
-            if (ctx.signal?.aborted) throw e;
-          })
+        ? await optional(ctx, () =>
+            get(ctx, "/merge_requests/" + positive(pr) + "/approvals"),
+          )
+        : undefined;
+      const repo = needsTrunk(c)
+        ? await optional(ctx, () => get(ctx, ""))
         : undefined;
       return {
+        base: branchName(mr.target_branch),
+        head: branchName(mr.source_branch),
+        trunk: branchName(repo?.default_branch),
         approved:
           typeof approvals?.approved === "boolean"
             ? approvals.approved

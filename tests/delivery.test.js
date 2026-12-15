@@ -524,3 +524,60 @@ test("opt-in readiness checks block drafts and missing approvals", async (t) => 
   for (const bad of ["draft", ["merged"], [1]])
     assert.throws(() => app(bad), /readinessChecks/);
 });
+test("the stack check blocks PRs that do not target trunk", async (t) => {
+  const { cwd, config } = repo(t);
+  let pull;
+  const app = (extra) =>
+    delivery(
+      { ...config, readinessChecks: ["stack"], ...extra },
+      { github: () => ({ pull: () => pull }) },
+    );
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd })
+    .toString()
+    .trim();
+  const forge = app({});
+  await forge.invoke("claim", { pr: 1 }, { cwd, sessionId: "author" });
+  await forge.invoke("verify", { pr: 1 }, { cwd, sessionId: "reviewer" });
+  const result = async (instance, fields) => {
+    pull = { open: true, ci: "passed", revision: head, ...fields };
+    return instance.invoke("readiness", { pr: 1 }, { cwd });
+  };
+  const onTrunk = await result(forge, { base: "main", trunk: "main" });
+  assert.deepEqual([onTrunk.blockers, onTrunk.base], [[], "main"]);
+  assert.deepEqual(
+    (await result(forge, { base: "feature-a", trunk: "main" })).blockers,
+    ["stacked"],
+  );
+  assert.deepEqual((await result(forge, { base: "main" })).blockers, [
+    "stack-unknown",
+  ]);
+  assert.deepEqual((await result(forge, { trunk: "main" })).blockers, [
+    "stack-unknown",
+  ]);
+  // A configured trunk wins over the forge's default branch.
+  assert.deepEqual(
+    (
+      await result(app({ trunk: "release" }), {
+        base: "release",
+        trunk: "main",
+      })
+    ).blockers,
+    [],
+  );
+  assert.deepEqual(
+    (
+      await result(app({ trunk: "refs/heads/main" }), {
+        base: "main",
+        trunk: "dev",
+      })
+    ).blockers,
+    [],
+  );
+  // Surrounding spaces in the configured trunk are ignored.
+  assert.deepEqual(
+    (await result(app({ trunk: " main " }), { base: "main" })).blockers,
+    [],
+  );
+  for (const trunk of ["", "  ", 3])
+    assert.throws(() => app({ trunk }), /trunk/);
+});

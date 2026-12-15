@@ -1,5 +1,14 @@
 import { api } from "omp-delivery-core";
-import { check, ci, cursor, project, positive } from "omp-delivery-contracts";
+import {
+  branchName,
+  check,
+  ci,
+  cursor,
+  needsTrunk,
+  optional,
+  project,
+  positive,
+} from "omp-delivery-contracts";
 const STATUS_PAGES = 10;
 export function route() {
   return { route: "https" };
@@ -50,7 +59,13 @@ export function create(c) {
     async pull({ pr }, ctx) {
       const p = await get(ctx, "/pullrequests/" + positive(pr));
       const revision = p.source.commit.hash;
+      const repo = needsTrunk(c)
+        ? await optional(ctx, () => get(ctx, ""))
+        : undefined;
       return {
+        base: branchName(p.destination?.branch?.name),
+        head: branchName(p.source?.branch?.name),
+        trunk: branchName(repo?.mainbranch?.name),
         open: p.state === "OPEN",
         revision,
         url: p.links.html.href,

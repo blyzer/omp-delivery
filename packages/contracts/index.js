@@ -84,3 +84,27 @@ export const prSchema = {
   required: ["pr"],
   additionalProperties: false,
 };
+
+// A read that only some readiness checks need. If it fails, the field it
+// feeds stays unknown, which those checks report as "-unknown", instead of
+// failing the whole pull read. An aborted call still throws.
+export async function optional(ctx, read) {
+  try {
+    return await read();
+  } catch (e) {
+    if (ctx.signal?.aborted) throw e;
+  }
+}
+// A branch name as a forge reports it, or undefined when it is missing.
+export const branchName = (x) => (typeof x === "string" && x ? x : undefined);
+// The branch name from a full ref such as refs/heads/main. Only Azure and
+// the configured trunk use full refs; other forges report bare names, so a
+// branch literally named "refs/heads/main" is not mistaken for main there.
+export const branch = (ref) =>
+  typeof ref === "string" && ref
+    ? ref.replace(/^refs\/heads\//, "")
+    : undefined;
+// Whether the stack check needs the forge's default branch: not when the
+// configuration names the trunk itself.
+export const needsTrunk = (c) =>
+  !!c.readinessChecks?.includes("stack") && c.trunk === undefined;
