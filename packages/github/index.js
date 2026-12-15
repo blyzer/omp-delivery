@@ -2,6 +2,7 @@ import { run, api, bindMcp } from "omp-delivery-core";
 import {
   branchName,
   check,
+  openPulls,
   project,
   positive,
   endpoint,
@@ -17,7 +18,7 @@ export function fromMcp(client, tools) {
   return bindMcp(
     client,
     tools,
-    ["pull", "rules", "releases", "reviews"],
+    ["pull", "pulls", "rules", "releases", "reviews"],
     "GitHub",
   );
 }
@@ -184,6 +185,27 @@ export function create(config) {
           "/reviews?per_page=30&page=" +
           positive(page),
       );
+    },
+    async pulls(_, ctx) {
+      const items = await request(
+        "pulls",
+        ctx,
+        "repos/" + config.repo + "/pulls?state=open&per_page=100",
+      );
+      const repo = config.repo.toLowerCase();
+      return {
+        ...openPulls(items, 100, (p) => ({
+          number: p.number,
+          base: branchName(p.base?.ref),
+          head: branchName(p.head?.ref),
+          draft: p.draft,
+          revision: p.head?.sha,
+          sameRepo: p.head?.repo?.full_name?.toLowerCase() === repo,
+        })),
+        trunk: config.trunk
+          ? undefined
+          : branchName(items[0]?.base?.repo?.default_branch),
+      };
     },
     async rules(_, ctx) {
       return request("rules", ctx, "repos/" + config.repo + "/rulesets");

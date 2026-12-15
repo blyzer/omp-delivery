@@ -1,5 +1,10 @@
 import { api } from "omp-delivery-core";
-import { branchName, project, positive } from "omp-delivery-contracts";
+import {
+  branchName,
+  openPulls,
+  project,
+  positive,
+} from "omp-delivery-contracts";
 export function route() {
   return { route: "https" };
 }
@@ -35,6 +40,25 @@ export function create(c) {
               : status.state === "failure"
                 ? "failed"
                 : "pending",
+      };
+    },
+    async pulls(_, ctx) {
+      const items = await get(ctx, "/pulls?state=open&limit=50");
+      const list = openPulls(items, 50, (p) => ({
+        number: p.number,
+        base: branchName(p.base?.ref),
+        head: branchName(p.head?.ref),
+        draft: typeof p.draft === "boolean" ? p.draft : undefined,
+        revision: p.head?.sha,
+        sameRepo:
+          !!p.head?.repo?.full_name &&
+          p.head.repo.full_name === p.base?.repo?.full_name,
+      }));
+      return {
+        ...list,
+        trunk: c.trunk
+          ? undefined
+          : branchName(items[0]?.base?.repo?.default_branch),
       };
     },
     reviews: ({ pr }, ctx) => get(ctx, "/pulls/" + positive(pr) + "/reviews"),

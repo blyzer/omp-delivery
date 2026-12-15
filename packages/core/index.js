@@ -5,6 +5,7 @@ import {
   check,
   endpoint,
   empty,
+  branch,
   prSchema,
   positive,
   cursor,
@@ -14,6 +15,7 @@ import {
 } from "omp-delivery-contracts";
 export { vcsResolver } from "./discovery.js";
 import { validateRoutes, verificationRoute } from "./routing.js";
+import { stackPlan } from "./stack.js";
 import { Runtime } from "./runtime.js";
 export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
@@ -66,6 +68,11 @@ const cursorPR = {
       pattern: cursorPattern,
     },
   },
+};
+const stackPlanSchema = {
+  type: "object",
+  properties: { pr: { type: "integer", minimum: 1 } },
+  additionalProperties: false,
 };
 const stackSchema = {
   type: "object",
@@ -189,7 +196,7 @@ export function delivery(options, overrides = {}) {
     ...special[c.vcs],
     ...evidenceActions,
     "target",
-    ...(needsForge ? ["pull", ...special[c.forge]] : []),
+    ...(needsForge ? ["pull", "stackPlan", ...special[c.forge]] : []),
   ];
   for (const a of actions)
     check(allowed.includes(a), "Unknown capability " + a);
@@ -203,11 +210,15 @@ export function delivery(options, overrides = {}) {
     (a) =>
       actions.has(a) ||
       (a === "snapshot" && needsEvidence) ||
-      (a === "origin" && needsTarget),
+      (a === "origin" && needsTarget) ||
+      (a === "stack" && actions.has("stackPlan")),
   );
   const forgeMethods = needsForge
-    ? ["pull", ...special[c.forge]].filter(
-        (a) => actions.has(a) || (a === "pull" && actions.has("readiness")),
+    ? ["pull", "pulls", ...special[c.forge]].filter(
+        (a) =>
+          actions.has(a) ||
+          (a === "pull" && actions.has("readiness")) ||
+          (a === "pulls" && actions.has("stackPlan")),
       )
     : [];
   const bindings = [
@@ -303,7 +314,9 @@ export function delivery(options, overrides = {}) {
     namespace: "delivery",
     description: "Delivery " + name + " for the configured checkout",
     risk:
-      forgeMethods.includes(name) || name === "readiness"
+      forgeMethods.includes(name) ||
+      name === "readiness" ||
+      name === "stackPlan"
         ? "network"
         : name === "verify"
           ? "execute"
@@ -320,10 +333,59 @@ export function delivery(options, overrides = {}) {
         ? pagedPR
         : prActions.has(name)
           ? prSchema
-          : c.vcs === "jj" && name === "stack"
-            ? stackSchema
-            : empty,
+          : name === "stackPlan"
+            ? stackPlanSchema
+            : c.vcs === "jj" && name === "stack"
+              ? stackSchema
+              : empty,
   }));
+  // Merge order for the stack holding `pr`, or for the JJ working copy's
+  // stack when no pr is given.
+  async function plan(args, ctx) {
+    if (args.pr !== undefined) positive(args.pr);
+    check(
+      args.pr !== undefined || c.vcs === "jj",
+      "Pass pr to plan a Git stack",
+    );
+    await target(ctx);
+    let changes;
+    if (args.pr === undefined) {
+      const rows = await call("jj", "stack", {}, ctx);
+      check(
+        Array.isArray(rows),
+        "Planning the JJ working copy needs the native JJ stack provider",
+      );
+      check(
+        rows.every((r) => Array.isArray(r?.bookmarks)),
+        "JJ stack rows must list their bookmarks",
+      );
+      changes = rows;
+    }
+    const listed = await call(c.forge, "pulls", {}, ctx);
+    const trunk = branch(c.trunk?.trim()) ?? listed.trunk;
+    if (changes) {
+      // Rows come top first. The native provider marks commits on the usual
+      // trunk names; a configured trunk is found through its bookmarks too.
+      const end = changes.findIndex(
+        (r) => r.trunk || (trunk && r.bookmarks.includes(trunk)),
+      );
+      changes = (end < 0 ? changes : changes.slice(0, end))
+        .reverse()
+        .map((r) => ({
+          changeId: r.changeId,
+          revision: r.revision,
+          summary: r.summary,
+          bookmarks: r.bookmarks,
+        }));
+    }
+    return stackPlan({
+      pulls: listed.pulls,
+      truncated: listed.truncated,
+      trunk,
+      pr: args.pr,
+      changes,
+    });
+  }
   async function invoke(name, args = {}, ctx) {
     check(actions.has(name), "Disabled action " + name);
     scope(ctx);
@@ -343,6 +405,7 @@ export function delivery(options, overrides = {}) {
       stackDepth(args.depth);
     }
     if (name === "target") return target(ctx);
+    if (name === "stackPlan") return plan(args, ctx);
     if (vcsMethods.includes(name)) return call(c.vcs, name, args, ctx);
     if (forgeMethods.includes(name))
       check(
