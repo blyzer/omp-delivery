@@ -1,9 +1,27 @@
-import { vcsResolver, run, nativeRepo, remotes } from "omp-delivery-core";
+import {
+  vcsResolver,
+  run,
+  nativeRepo,
+  remotes,
+  readJjVersion,
+} from "omp-delivery-core";
 import { check, stackDepth } from "omp-delivery-contracts";
 export { fromMcp } from "./provider.js";
 import { isAbsolute } from "node:path";
 const jj = (ctx, ...args) =>
-  run("jj", ["--no-pager", "--color", "never", ...args], ctx);
+  run(
+    "jj",
+    // Templates are parsed line by line, so jj must not wrap them.
+    [
+      "--no-pager",
+      "--color",
+      "never",
+      "--config",
+      "ui.log-word-wrap=false",
+      ...args,
+    ],
+    ctx,
+  );
 function resolver(options, ctx) {
   const { sdk, mcp, cliFallback, jjCli } = options;
   const reader = vcsResolver(
@@ -75,6 +93,7 @@ function resolver(options, ctx) {
           ),
       },
       origin: { cli: async () => remotes(ctx, await jj(ctx, "git", "root")) },
+      version: { cli: () => readJjVersion(jj, ctx, options.versioning) },
     },
     () => nativeRepo(ctx.cwd, "jj"),
   );
@@ -119,6 +138,7 @@ export function create(options = {}) {
         args.depth === undefined ? {} : { depth: stackDepth(args.depth) },
       ),
     origin: action("origin"),
+    version: action("version"),
   };
 }
 // Acquired by trusted host code. The cleanup closure belongs to the creator
