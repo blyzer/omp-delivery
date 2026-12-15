@@ -373,16 +373,20 @@ export function delivery(options, overrides = {}) {
   // run. Neither can be checked against the pin, so both are refused.
   function glabRepo(segment) {
     const tokens = segment.trim().split(/\s+/);
+    // The shell drops quotes and backslashes, so "-R" and \-R are flags too:
+    // flags are found in each token without them, and a flag written with
+    // them is refused.
+    const bare = tokens.map(unquote);
     if (
-      tokens.some((token) => /^--(?:target-project|recover)(?:=|$)/.test(token))
+      bare.some((token) => /^--(?:target-project|recover)(?:=|$)/.test(token))
     )
       return null;
-    const flags = tokens
+    const flags = bare
       .map((token, i) => [token, i])
       .filter(
         ([token]) => /^-[^-]*R/.test(token) || /^--repo(?:=|$)/.test(token),
       );
-    if (flags.length !== 1) return null;
+    if (flags.length !== 1 || tokens[flags[0][1]] !== flags[0][0]) return null;
     const [[token, i]] = flags;
     const value =
       token === "-R" || token === "--repo"
@@ -415,6 +419,7 @@ export function delivery(options, overrides = {}) {
   }
   function ghCreatesIn(text) {
     for (const [args, line] of invocations(text, "gh")) {
+      if (hidden(args, 2)) return true;
       if (/^(?:\S+\s+)*?pr\s+(?:\S+\s+)*?(?:create|new)\b/i.test(args))
         return true;
       if (apiCreates(args, line, "pulls", "createPullRequest")) return true;
@@ -468,6 +473,7 @@ export function delivery(options, overrides = {}) {
   }
   function teaCreatesIn(text) {
     for (const [args, line] of invocations(text, "tea")) {
+      if (hidden(args, 2)) return true;
       if (
         /^(?:\S+\s+)*?(?:pulls?|pr)\s+(?:\S+\s+)*?(?:create|c)(?![^\s`"'])/i.test(
           args,
@@ -500,10 +506,13 @@ export function delivery(options, overrides = {}) {
     return calls;
   }
   function azAliasCreates(text) {
-    return [...invocations(text, "git")].some(([args]) =>
-      /^(?:\S+\s+)*?(?:repo\s+)?pr\s+(?:\S+\s+)*?create(?![^\s`"'])/i.test(
-        args,
-      ),
+    return [...invocations(text, "git")].some(
+      ([args]) =>
+        hidden(args, 1) ||
+        (/(?:^|\s)(?:repo|pr)(?:\s|$)/i.test(args) && hidden(args, 4)) ||
+        /^(?:\S+\s+)*?(?:repo\s+)?pr\s+(?:\S+\s+)*?create(?![^\s`"'])/i.test(
+          args,
+        ),
     );
   }
   // `az devops invoke` and `az rest` can POST a pull request. Either is
@@ -515,8 +524,10 @@ export function delivery(options, overrides = {}) {
         /^(?:\S+\s+)*?(?:rest|devops\s+(?:\S+\s+)*?invoke)(?![^\s`"'])/i.test(
           args,
         ) &&
-        /pullrequest|[$`]/i.test(line) &&
-        /\b(?:post|put|patch)\b|(?:^|\s)(?:--in|--b|-b)|[$`]/i.test(line),
+        /pullrequest|[$`@%]/i.test(line) &&
+        /(?:\b|-m)(?:post|put|patch)\b|(?:^|\s)(?:--in|--b|-b)|[$`@]/i.test(
+          line,
+        ),
     );
   }
   // The single value of an az (argparse) option. argparse lets the last
@@ -525,8 +536,10 @@ export function delivery(options, overrides = {}) {
   // is counted, and only a lone `--name VALUE`, `--name=VALUE` or
   // `-x VALUE` is accepted.
   function azValue(tokens, names, short) {
+    // As with glab, a flag written with quotes or backslashes still counts
+    // and is refused.
     const flags = tokens
-      .map((token, i) => [token, i])
+      .map((token, i) => [unquote(token), i])
       .filter(([token]) => {
         if (token.startsWith("--")) {
           const name = token.slice(2).split("=")[0];
@@ -534,7 +547,7 @@ export function delivery(options, overrides = {}) {
         }
         return new RegExp("^-[^-]*" + short).test(token);
       });
-    if (flags.length !== 1) return null;
+    if (flags.length !== 1 || tokens[flags[0][1]] !== flags[0][0]) return null;
     const [[token, i]] = flags;
     const eq = names.find((n) => token.startsWith("--" + n + "="));
     const value =
@@ -551,6 +564,9 @@ export function delivery(options, overrides = {}) {
     if (parts.length !== 3) return false;
     const [org, project, repo] = parts;
     const tokens = args.trim().split(/\s+/);
+    // az replaces an argument that starts with @ (or a value after =@) with a
+    // file's contents, which can hold more flags, so none is accepted.
+    if (tokens.some((token) => /^@|=@/.test(unquote(token)))) return false;
     const url = azValue(tokens, ["organization", "org"], "\0");
     return (
       url?.replace(/\/+$/, "") === "https://" + c.host + "/" + org &&
@@ -586,10 +602,36 @@ export function delivery(options, overrides = {}) {
       : /(?:^|\s)(?:-[fFd]|--[fF]ield|--raw-field|--input|--data)(?:[\s=]|$)/.test(
           args,
         );
-    return (
-      writes &&
-      new RegExp("/" + collection + "/?(?:$|[\\s?\"';&|)])", "i").test(args)
+    // A fragment (#x) or a trailing /. still reaches the collection, and a
+    // percent-encoded path is read decoded, as the server reads it.
+    const decoded = args.replace(/%([0-9a-f]{2})/gi, (_, hex) =>
+      String.fromCharCode(parseInt(hex, 16)),
     );
+    const endpoint = new RegExp(
+      "/" + collection + "(?:/\\.?)?(?:$|[\\s?#\"';&|)])",
+      "i",
+    );
+    return writes && (endpoint.test(args) || endpoint.test(decoded));
+  }
+  // Whether any of a call's first `depth` words (flags aside) is written so
+  // the shell rewrites it: $'c', "$C", {create,}, cr?ate, quotes or
+  // backslashes. Such a subcommand cannot be read, so the call is treated
+  // as one that may open a pull request.
+  function hidden(args, depth) {
+    const words = args
+      .trim()
+      .split(/\s+/)
+      .filter((word) => word && !word.startsWith("-"))
+      .slice(0, depth);
+    for (const word of words) {
+      if (/[$`*?[\]{}"'\\]/.test(word)) return true;
+      // After api, rest or invoke come endpoints and values, read elsewhere.
+      if (/^(?:api|rest|invoke)$/i.test(word)) return false;
+    }
+    return false;
+  }
+  function hiddenCall(text, tool, depth) {
+    return [...invocations(text, tool)].some(([args]) => hidden(args, depth));
   }
   function joinLines(command) {
     return String(command ?? "").replace(/\\\r?\n/g, " ");
@@ -604,6 +646,12 @@ export function delivery(options, overrides = {}) {
           if (event.toolName !== "bash") return;
           // Join continued lines so flags after a trailing backslash count.
           const command = joinLines(input.command);
+          if (hiddenCall(command, "glab", 2))
+            return {
+              block: true,
+              reason:
+                "Write glab subcommands plainly, without quotes, variables or braces",
+            };
           if (glabApiCreates(command) || glabApiCreates(unquote(command)))
             return {
               block: true,
@@ -671,6 +719,12 @@ export function delivery(options, overrides = {}) {
             project +
             " --repository " +
             repo;
+          if (hiddenCall(command, "az", 3))
+            return {
+              block: true,
+              reason:
+                "Write az subcommands plainly, without quotes, variables or braces",
+            };
           if (azApiCreates(command) || azApiCreates(unquote(command)))
             return {
               block: true,

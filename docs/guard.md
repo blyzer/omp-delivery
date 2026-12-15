@@ -10,11 +10,13 @@ All forges read Bash commands the same way:
 
 - **Segments:** a command is split at `;`, `&`, `|`, `(`, `)` and newlines, and each segment is checked.
 - **Anywhere in a segment:** `gh`, `glab`, `tea` or `az` is matched anywhere in a segment, so calls through `env`, `command`, `sudo`, backticks or `bash -c` are seen. Every call on a line is checked, not only the first.
+- **Subcommands and flags as the shell sees them:** a subcommand word written so the shell rewrites it (`$'create'`, `"$C"`, `{create,}`, `cr?ate`, or quoted) cannot be read, so the call is treated as one that may open a pull request: blocked for `gh`, `tea`, `glab` and `az`. Flags are found with their quotes and backslashes removed, so `"-R"`, `\-r` and `'--repository'` count, and a flag written that way is refused.
+- **Endpoints as the server reads them:** an `api` path is matched with a `#fragment`, a trailing `/.` and percent-encoding decoded, so `…/pulls#x` and `…/pull%73` count as the collection.
 - **Continued lines:** a backslash at the end of a line is joined with the next line first.
 - **Quoted names:** a command name written with quotes or backslashes, such as `"gh"` or `g\h`, runs the same program, so it is treated as the bare name.
 - **API reads:** `gh api`, `glab api` and `tea api` send GET unless a method is given (`-X`, `--method`) or a body is passed (`-f`, `-F`, `-d`, `--field`, `--Field`, `--raw-field`, `--input`, `--data`). Only those writing calls count as creating a request. An `api` call is read to the end of its line, because a quoted value such as a GraphQL `mutation($x: ID!)` or a title with `;` or `(` in it would otherwise hide what follows. A write later on the same line can therefore block an `api` read of the collection; put such calls on separate lines.
 
-- **Allowed calls must be plain:** a `glab mr create` or `az repos pr create` call is allowed only if nothing could change its arguments after the check. Only variable assignments, `env`, `command`, `exec`, `sudo`, `nohup`, `time` and a path to the program may precede it in its segment, so `xargs`, `find -exec` and `bash -c '...'` forms are blocked. Its arguments must not contain `$`, backticks, `*`, `?`, `[` or `{`, even inside quotes, and its segment must not be cut short by a separator inside quotes, after a backslash or opening `$(`. A title such as `"fix (x)"` therefore blocks the call; set it without those characters.
+- **Allowed calls must be plain:** a `glab mr create` or `az repos pr create` call is allowed only if nothing could change its arguments after the check. Only variable assignments, `env`, `command`, `exec`, `sudo`, `nohup`, `time` and a path to the program may precede it in its segment (with no options of their own, so `sudo -u x az …`, `time -p`, `!`, `{ …; }` and `if …; then` forms are blocked), so `xargs`, `find -exec` and `bash -c '...'` forms are blocked. Its arguments must not contain `$`, backticks, `*`, `?`, `[` or `{`, even inside quotes, and its segment must not be cut short by a separator inside quotes, after a backslash or opening `$(`. A title such as `"fix (x)"` therefore blocks the call; set it without those characters.
 
 ## GitHub
 
@@ -82,12 +84,15 @@ tea picks the host from a login, not from `--repo`. `--login` (`-l`) names a log
 
 All three values are required because az fills a missing one from elsewhere. Without `--organization`, az detects the organization, project and repository from the git remote unless `--detect false` is given, and falls back to the defaults set with `az devops configure --defaults`. An explicit organization turns detection off, and explicit values replace the defaults, so `--detect` cannot override an allowed call. argparse keeps the last of repeated flags and accepts unambiguous prefixes of long names, so every flag that could set a value is counted. Project and repository names are compared exactly; names given as IDs are blocked.
 
+Arguments that start with `@`, or values after `=@`, are refused in `az repos pr create`: az replaces them with a file's contents, which could hold more flags. For the same reason an `az rest` or `az devops invoke` line with `@` or a percent-encoded character is treated like one with an expansion.
+
 ## Limits
 
 The hook applies to the host session, so scope it to a specific project. It is not a permission system. It cannot see:
 
 - a command name held in a variable (`$G pr create`) or produced by substitution (`$(which gh)`)
 - shell aliases, functions and scripts
+- environment variables or a path that change the program itself, such as `PYTHONPATH` or `AZURE_EXTENSION_DIR` before `az`, or `/tmp/x/az`; these need code the agent wrote, as scripts do
 - a GraphQL query read from a file (`gh api graphql -F query=@q.graphql`, or the same with `glab api`), since only a query written in the command is checked for `createPullRequest` or `mergeRequestCreate`
 - an API path held in a variable for `gh api` or `glab api`
 - API calls made by other clients such as `curl`, later hook rewrites, pushes (including Forgejo AGit pushes to `refs/for/*` and GitLab push options that open a merge request) or other CLIs

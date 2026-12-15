@@ -409,6 +409,89 @@ test("protect Azure pull requests to the pinned repository only", async (t) => {
   );
   assert.ok((await run(`az repos pr create ${pinned}`)).block);
 });
+test("guards read flags, subcommands and endpoints as the shell and server do", async (t) => {
+  const { cwd, config, git } = repo(t);
+  const P =
+    "--organization https://dev.azure.com/org --project team --repository r";
+  const forges = {
+    azure: [
+      "https://dev.azure.com/org/team/_git/r",
+      "org/team/r",
+      [
+        `az repos pr create ${P} "-r" upstream`,
+        `az repos pr create ${P} \\-r upstream`,
+        `az repos pr create ${P} ""-r upstream`,
+        `az repos pr create ${P} "--org=https://dev.azure.com/evil"`,
+        `az repos pr create ${P} --description "line" "-r" x`,
+        `echo --org=https://dev.azure.com/evil | az repos pr create ${P} @-`,
+        "az rest -u @url.txt -m post -b @b.json",
+        "az devops invoke --area git --resource @res --http-method POST --in-file pr.json",
+        "az rest -mpost -u https://dev.azure.com/org/team/_apis/git/repositories/r/pullrequests",
+        "az rest -m post -u https://dev.azure.com/org/_apis/git/repositories/r/pull%72equests",
+        "az repos pr $'create' --org https://dev.azure.com/evil -p a -r b",
+        "az repos pr {create,}",
+        "C=create; az repos pr $C",
+        "az repos pr cr?ate",
+        "git pr $'create'",
+      ],
+      [`az repos pr create ${P} --title "fix x"`, 'git commit -m "$MSG"'],
+    ],
+    gitlab: [
+      "https://gitlab.com/g/p.git",
+      "g/p",
+      [
+        'glab mr create -R https://gitlab.com/g/p "-R" https://gitlab.com/evil/p',
+        "glab mr create -R https://gitlab.com/g/p '--repo=https://gitlab.com/evil/p'",
+        'glab mr create -R https://gitlab.com/g/p "--target-project" evil/p',
+        "glab mr $'create' -R evil",
+        "glab api -X POST projects/1/merge_requests#x -f a=b",
+      ],
+      ["glab api projects/g%2Fp/merge_requests/3/notes -f body=hi"],
+    ],
+    forgejo: [
+      "https://codeberg.org/fork/r.git",
+      "fork/r",
+      [
+        "tea pr $'create'",
+        "tea pr {create,}",
+        "tea $'pr' create",
+        "tea api -X POST /repos/o/r/pulls#x -d @pr.json",
+        "tea api -X POST /repos/o/r/pull%73 -d @pr.json",
+        "tea api -X POST /repos/o/r/pulls/. -d @pr.json",
+      ],
+      ["tea pr list"],
+    ],
+    github: [
+      "https://github.com/o/r.git",
+      "o/r",
+      ["gh pr {create,}", "gh api -X POST repos/o/r/pulls#x -f a=b"],
+      ["gh api 'repos/o/r/pulls?state=open'", 'gh pr view "$N"'],
+    ],
+  };
+  for (const [forge, [url, pin, blocked, allowed]] of Object.entries(forges)) {
+    git("remote", "set-url", "origin", url);
+    const host = new URL(url).host;
+    const app = delivery({
+      ...config,
+      forge,
+      host,
+      repo: pin,
+      actions: [],
+      protectPR: true,
+    });
+    for (const [command, want] of [
+      ...blocked.map((x) => [x, true]),
+      ...allowed.map((x) => [x, false]),
+    ]) {
+      const result = await app.guard(
+        { toolName: "bash", input: { command } },
+        { cwd },
+      );
+      assert.equal(Boolean(result?.block), want, forge + ": " + command);
+    }
+  }
+});
+
 test("identity and time-bounded reuse require a live matching pull", async (t) => {
   const { cwd, config, git } = repo(t);
   let ci = "passed",
