@@ -106,3 +106,33 @@ test("vendor-only features stay on their own adapters", async () => {
   assert.ok(urls.some((x) => x.endsWith("pullrequests/1/reviewers")));
   assert.ok(urls.some((x) => x.endsWith("pullrequests/1/threads")));
 });
+test("adapters report draft and approval for readiness checks", async () => {
+  const urls = [];
+  const reply = {
+    "/api/v4/projects/owner%2Fproject/merge_requests/1": {
+      state: "opened",
+      sha: "a",
+      draft: true,
+      head_pipeline: { sha: "a", status: "success" },
+    },
+    "/api/v4/projects/owner%2Fproject/merge_requests/1/approvals": {
+      approved: false,
+    },
+  };
+  const ctx = {
+    fetch: async (url) => {
+      urls.push(url.pathname);
+      return Response.json(reply[url.pathname]);
+    },
+  };
+  const repo = "owner/project";
+  const off = await gitlab({ repo }).pull({ pr: 1 }, ctx);
+  assert.equal(off.approved, undefined);
+  assert.equal(urls.length, 1);
+  const on = await gitlab({ repo, readinessChecks: ["approval"] }).pull(
+    { pr: 1 },
+    ctx,
+  );
+  assert.deepEqual([on.draft, on.approved], [true, false]);
+  assert.ok(urls.at(-1).endsWith("/merge_requests/1/approvals"));
+});

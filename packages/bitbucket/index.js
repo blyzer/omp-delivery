@@ -54,6 +54,7 @@ export function create(c) {
         open: p.state === "OPEN",
         revision,
         url: p.links.html.href,
+        draft: typeof p.draft === "boolean" ? p.draft : undefined,
         ci: await statuses(ctx, revision),
       };
     },

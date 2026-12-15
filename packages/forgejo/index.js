@@ -23,6 +23,7 @@ export function create(c) {
         open: p.state === "open",
         revision,
         url: p.html_url,
+        draft: typeof p.draft === "boolean" ? p.draft : undefined,
         ci:
           status.sha !== revision || !status.total_count
             ? "missing"
