@@ -17,6 +17,7 @@ export { Runtime };
 export { bindMcp, selectProvider, checkedOrigin } from "./providers.js";
 export { nativeRepo, remotes } from "./vcs.js";
 export { run, api } from "./io.js";
+export { readJjVersion } from "./version.js";
 
 const hosts = {
   github: "github.com",
@@ -28,7 +29,7 @@ const hosts = {
 const vcsActions = ["snapshot", "status", "diff", "origin"];
 const special = {
   git: ["version"],
-  jj: ["bookmarks", "workspaces", "operations", "stack"],
+  jj: ["bookmarks", "workspaces", "operations", "stack", "version"],
   github: ["reviews", "rules", "releases"],
   gitlab: ["discussions", "approvals", "pipelines"],
   bitbucket: ["activity", "pipelines", "restrictions"],

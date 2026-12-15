@@ -3,6 +3,7 @@
 // Nothing here creates a tag, edits a file or publishes.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { check } from "omp-delivery-contracts";
 
 const LIMIT = 2000;
 
@@ -142,13 +143,20 @@ export async function readVersion(git, ctx, options = {}) {
       .split("\n")
       .filter(Boolean),
   );
+  const root = await git(ctx, "rev-parse", "--show-toplevel");
+  return summarize(root, latest, entries, breaking, options);
+}
+
+// The shared result: the plan from the latest tag (or the initial version)
+// and the CHANGELOG.md at the checkout root. Each entry is "<hash> <subject>";
+// breaking holds the hashes with a breaking-change footer.
+async function summarize(root, latest, entries, breaking, options) {
   const truncated = entries.length > LIMIT;
   const levels = entries.slice(0, LIMIT).map((line) => {
     const space = line.indexOf(" ");
     const hash = line.slice(0, space);
     return breaking.has(hash) ? "major" : classify(line.slice(space + 1));
   });
-  const root = await git(ctx, "rev-parse", "--show-toplevel");
   const path = join(root, "CHANGELOG.md");
   let changelog = null;
   try {
@@ -175,4 +183,106 @@ export async function readVersion(git, ctx, options = {}) {
     truncated,
     changelog,
   };
+}
+
+const commitId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+// The same plan from JJ's own view of the repository. JJ's tags are read
+// with jj, not from the backing Git repository: a checkout that is not
+// colocated exports tags there only on `jj git export`, and fetched tags sit
+// under refs/jj/remote-tags/. `jj` must already pass --no-pager and
+// --color never.
+export async function readJjVersion(jj, ctx, options = {}) {
+  const prefix = options.tagPrefix ?? "v";
+  // Snapshot the working copy once, then read every revision at that one
+  // operation, so a concurrent jj command cannot mix two states.
+  const op = await jj(
+    ctx,
+    "op",
+    "log",
+    "--limit",
+    "1",
+    "--no-graph",
+    "-T",
+    'id ++ "\\n"',
+  );
+  check(/^[a-f0-9]+$/.test(op), "Invalid JJ operation");
+  const read = (...args) =>
+    jj(
+      ctx,
+      "--at-op",
+      op,
+      "--ignore-working-copy",
+      "log",
+      "--no-graph",
+      ...args,
+    );
+  const [id, empty, parents = ""] = (
+    await read(
+      "-r",
+      "@",
+      "-T",
+      'commit_id ++ " " ++ empty ++ " " ++ parents.map(|c| c.commit_id()).join(",")',
+    )
+  ).split(" ");
+  const ids = parents.split(",");
+  check(
+    commitId.test(id) &&
+      ["true", "false"].includes(empty) &&
+      ids.every((x) => commitId.test(x)),
+    "Invalid JJ working copy",
+  );
+  // The working-copy commit is part of the history when it holds changes.
+  // An empty one, as `jj new` or `jj commit` leaves it, is not: the plan
+  // then ends at its parent, as Git's ends at HEAD. An empty merge is kept;
+  // merges are never counted, but its parents' histories are.
+  let end = id;
+  if (empty === "true" && ids.length === 1)
+    end = /^0+$/.test(ids[0]) ? null : ids[0];
+  const tags = end
+    ? (
+        await read(
+          "-r",
+          "tags() & ::" + end,
+          "-T",
+          'local_tags.map(|t| if(!t.conflict(), t.name() ++ " " ++ commit_id ++ "\\n")).join("")',
+        )
+      )
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => {
+          const space = line.lastIndexOf(" ");
+          const name = line.slice(0, space);
+          const target = line.slice(space + 1);
+          check(commitId.test(target), "Invalid JJ tag");
+          return { name, target, version: parseTag(name, prefix) };
+        })
+        .filter((x) => x.version)
+        .sort((a, b) => newer(b.version, a.version))
+    : [];
+  const latest = tags[0];
+  const range =
+    "(" +
+    (latest ? latest.target + ".." + end : "::" + end) +
+    ")" +
+    " ~ merges() ~ root()";
+  const log = (revset, template) =>
+    end ? read("--limit", String(LIMIT + 1), "-r", revset, "-T", template) : "";
+  const entries = (
+    await log(range, 'commit_id ++ " " ++ description.first_line() ++ "\\n"')
+  )
+    .split("\n")
+    .filter(Boolean);
+  const breaking = new Set(
+    (
+      await log(
+        "(" + range + ') & description(regex:"(?m)^BREAKING[ -]CHANGE: ")',
+        'commit_id ++ "\\n"',
+      )
+    )
+      .split("\n")
+      .filter(Boolean),
+  );
+  const root = await jj(ctx, "--ignore-working-copy", "root");
+  return summarize(root, latest, entries, breaking, options);
 }

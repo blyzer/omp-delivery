@@ -238,3 +238,213 @@ test("version reads long histories with large bodies", async (t) => {
   assert.equal(result.commits.total, 2000);
   assert.equal(result.commits.features, 1);
 });
+
+let jjFound = true;
+try {
+  execFileSync("jj", ["--version"], { stdio: "ignore" });
+} catch {
+  if (process.env.DELIVERY_REQUIRE_JJ === "1")
+    throw new Error("JJ required for integration tests");
+  jjFound = false;
+}
+// A JJ repository with an identity; colocate picks the Git layout.
+function jjScratch(t, colocate) {
+  const parent = mkdtempSync(join(tmpdir(), "version-jj-"));
+  t.after(() =>
+    rmSync(parent, { recursive: true, force: true, maxRetries: 5 }),
+  );
+  const cwd = join(parent, "repo");
+  const jj = (...args) =>
+    execFileSync(
+      "jj",
+      [
+        "--config",
+        "user.name=Test",
+        "--config",
+        "user.email=test@example.invalid",
+        "--no-pager",
+        "--color",
+        "never",
+        ...args,
+      ],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ).trim();
+  execFileSync(
+    "jj",
+    ["git", "init", colocate ? "--colocate" : "--no-colocate", cwd],
+    { stdio: "pipe" },
+  );
+  let n = 0;
+  // A described change with content, then a new empty working copy.
+  const commit = (message) => {
+    writeFileSync(join(cwd, "file" + n++), "x");
+    jj("commit", "-m", message);
+  };
+  const version = (options = {}) =>
+    delivery({ vcs: "jj", actions: ["version"], ...options }).invoke(
+      "version",
+      {},
+      { cwd },
+    );
+  return { parent, cwd, jj, commit, version };
+}
+const summary = (r) => [r.tag, r.next, r.bump, r.commits.total];
+
+test(
+  "version reads a JJ checkout without colocated Git",
+  { skip: !jjFound },
+  async (t) => {
+    const { cwd, jj, commit, version } = jjScratch(t, false);
+    // Only the root commit: nothing to plan from.
+    assert.deepEqual(summary(await version()), [null, "0.1.0", "initial", 0]);
+
+    commit("feat: first");
+    commit("docs: second");
+    const initial = await version();
+    assert.deepEqual(summary(initial), [null, "0.1.0", "initial", 2]);
+    assert.equal(initial.commits.features, 1);
+
+    jj("tag", "set", "v1.2.3", "-r", "@-");
+    jj("tag", "set", "v1.10.0-rc.1", "not-a-version", "-r", "@-");
+    // The backing Git repository does not hold the tag until an export, so
+    // the plan must come from JJ's own view.
+    const backing = jj("git", "root");
+    assert.doesNotMatch(
+      execFileSync("git", ["--git-dir", backing, "for-each-ref"], {
+        encoding: "utf8",
+      }),
+      /refs\/tags\/v1\.2\.3/,
+    );
+    // An empty working copy is not counted.
+    assert.deepEqual(summary(await version()), ["v1.2.3", "1.2.3", "none", 0]);
+
+    commit("fix: a");
+    writeFileSync(join(cwd, "CHANGELOG.md"), "## Unreleased\n\n- fixed a\n");
+    // The working copy now holds content, so it counts, described or not.
+    const patch = await version();
+    assert.deepEqual(summary(patch), ["v1.2.3", "1.2.4", "patch", 2]);
+    assert.deepEqual(
+      [patch.current, patch.changelog.path, patch.changelog.entries],
+      ["1.2.3", join(cwd, "CHANGELOG.md"), 1],
+    );
+    jj("describe", "-m", "feat(api): b");
+    assert.deepEqual(summary(await version()), ["v1.2.3", "1.3.0", "minor", 2]);
+
+    // A breaking-change footer, and a describe-first change with no content.
+    jj("commit", "-m", "chore: c\n\nBREAKING CHANGE: removed d");
+    jj("describe", "-m", "feat!: not written yet");
+    const major = await version();
+    assert.deepEqual(summary(major), ["v1.2.3", "2.0.0", "major", 2]);
+    assert.deepEqual(major.commits, {
+      total: 2,
+      breaking: 1,
+      features: 0,
+      fixes: 1,
+    });
+
+    // The highest version wins; a tag on another line of work does not count.
+    jj("tag", "set", "v1.9.0", "-r", "@--");
+    jj("new", "--no-edit", "-r", "v1.2.3", "-m", "fix: side");
+    jj("tag", "set", "v5.0.0", "-r", 'description(substring:"fix: side")');
+    const latest = await version();
+    assert.deepEqual(summary(latest), ["v1.9.0", "2.0.0", "major", 1]);
+
+    jj("tag", "set", "3.0.0", "-r", "@-");
+    assert.equal(
+      (await version({ versioning: { tagPrefix: "" } })).tag,
+      "3.0.0",
+    );
+    assert.equal(
+      (await version({ versioning: { initialVersion: "1.0.0" } })).next,
+      "2.0.0",
+    );
+  },
+);
+test(
+  "version reads tags fetched into a JJ clone and colocated checkouts",
+  { skip: !jjFound },
+  async (t) => {
+    const { parent, jj, commit, version } = jjScratch(t, true);
+    commit("feat: a");
+    // Git tags made outside JJ, including an annotated one.
+    const git = (...args) =>
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.invalid",
+          "-c",
+          "tag.gpgsign=false",
+          ...args,
+        ],
+        { cwd: join(parent, "repo"), encoding: "utf8" },
+      ).trim();
+    git("tag", "-a", "-m", "release", "v0.4.0", "HEAD");
+    commit("fix!: b");
+    const colocated = await version();
+    // Below 1.0.0 a breaking change raises the minor version.
+    assert.deepEqual(summary(colocated), ["v0.4.0", "0.5.0", "minor", 1]);
+    jj("bookmark", "set", "main", "-r", "@-");
+
+    // A clone without colocation keeps fetched tags under refs/jj/.
+    const clone = join(parent, "clone");
+    execFileSync(
+      "jj",
+      ["git", "clone", "--no-colocate", join(parent, "repo"), clone],
+      { stdio: "pipe" },
+    );
+    const fetched = await delivery({ vcs: "jj", actions: ["version"] }).invoke(
+      "version",
+      {},
+      { cwd: clone },
+    );
+    assert.deepEqual(summary(fetched), ["v0.4.0", "0.5.0", "minor", 1]);
+  },
+);
+test("JJ version honours CLI switches and providers", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "version-jj-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  for (const options of [{ jjCli: false }, { cliFallback: false }]) {
+    const app = delivery({ vcs: "jj", actions: ["version"], ...options });
+    assert.deepEqual(await app.capabilities({ cwd }), {
+      jj: { version: "missing" },
+    });
+    await assert.rejects(
+      app.invoke("version", {}, { cwd }),
+      /Missing JJ capability/,
+    );
+  }
+  const value = {
+    tag: "v1.0.0",
+    current: "1.0.0",
+    next: "1.0.1",
+    bump: "patch",
+    commits: { total: 1, breaking: 0, features: 0, fixes: 1 },
+    truncated: false,
+    changelog: null,
+  };
+  const { fromMcp } = await import("omp-delivery-jj");
+  const mcp = fromMcp(
+    {
+      callTool: async ({ name }) => ({
+        structuredContent: { value: name === "jj_version" ? value : null },
+      }),
+    },
+    { version: "jj_version" },
+  );
+  const app = delivery(
+    { vcs: "jj", jjCli: false, actions: ["version"] },
+    { providers: { jj: { mcp } } },
+  );
+  assert.deepEqual(await app.invoke("version", {}, { cwd }), value);
+  const pinned = delivery({
+    vcs: "jj",
+    actions: ["version"],
+    routes: { jj: { version: "disabled" } },
+  });
+  assert.deepEqual(await pinned.capabilities({ cwd }), {
+    jj: { version: "disabled" },
+  });
+});

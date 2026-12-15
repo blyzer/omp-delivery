@@ -1,4 +1,10 @@
-import { vcsResolver, run, nativeRepo, remotes } from "omp-delivery-core";
+import {
+  vcsResolver,
+  run,
+  nativeRepo,
+  remotes,
+  readJjVersion,
+} from "omp-delivery-core";
 import { check } from "omp-delivery-contracts";
 export { fromMcp } from "./provider.js";
 import { isAbsolute } from "node:path";
@@ -75,6 +81,7 @@ function resolver(options, ctx) {
           ),
       },
       origin: { cli: async () => remotes(ctx, await jj(ctx, "git", "root")) },
+      version: { cli: () => readJjVersion(jj, ctx, options.versioning) },
     },
     () => nativeRepo(ctx.cwd, "jj"),
   );
@@ -115,6 +122,7 @@ export function create(options = {}) {
     operations: action("operations"),
     stack: action("stack"),
     origin: action("origin"),
+    version: action("version"),
   };
 }
 // Acquired by trusted host code. The cleanup closure belongs to the creator
