@@ -168,7 +168,7 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     "glab api graphql -f query='mutation($p:ID!){mergeRequestCreate(input:{projectPath:$p}){errors}}'",
     'glab api -f title="fix (x)" -f source_branch=a projects/1/merge_requests',
     // Wrappers and substitutions are still seen.
-    `"glab" mr create -R ${pinned}`,
+    `"glab" mr create -R https://gitlab.com/parent/r`,
     "gl\\ab mr create -R https://gitlab.com/parent/r",
     "env GITLAB_TOKEN=x glab mr create",
     "command glab mr create",
@@ -350,17 +350,15 @@ test("protect Azure pull requests to the pinned repository only", async (t) => {
     `az repos pr create ${pinned} --orga https://dev.azure.com/evil`,
     `az repos pr create ${pinned} -pother`,
     `az repos pr create ${pinned} -yr upstream`,
-    `az repos pr create --org ${org} -pteam -r r`,
     `az repos pr create ${pinned} \\\n  -r upstream`,
     // Expansions and file values cannot be checked.
     "az repos pr create --org $ORG -p team -r r",
     `az repos pr create --org ${org} -p team -r "$(echo r)"`,
     `az repos pr create --org ${org} -p team -r @repo.txt`,
-    // A segment cut short by a quoted or escaped separator.
+    // A quoted or escaped separator does not hide a later flag.
     `az repos pr create ${pinned} --title "a (b" -r upstream`,
     `az repos pr create ${pinned} --title "a; b" -r upstream`,
     `az repos pr create ${pinned} --title a\\;b -r upstream`,
-    `az repos pr create ${pinned} --title "fix (x)"`,
     // Anything that could add words to the call.
     `az repos pr create ${pinned} $EXTRA`,
     `az repos pr create ${pinned} {-r,upstream}`,
@@ -369,8 +367,8 @@ test("protect Azure pull requests to the pinned repository only", async (t) => {
     `bash -c 'az repos pr create ${pinned}'`,
     `find . -exec az repos pr create ${pinned} {} +`,
     // Wrappers, quoted names and the git aliases.
-    `"az" repos pr create ${pinned}`,
-    `a\\z repos pr create ${pinned}`,
+    `"az" repos pr create ${pinned} -r upstream`,
+    `a\\z repos pr create ${pinned} -r upstream`,
     "env AZURE_DEVOPS_EXT_PAT=x az repos pr create",
     "echo `az repos pr create`",
     "bash -c 'az repos pr create'",
@@ -388,6 +386,18 @@ test("protect Azure pull requests to the pinned repository only", async (t) => {
     `az repos pr create ${pinned}`,
     `az repos pr create --org ${org}/ -p team -r r --source-branch x --target-branch main`,
     `az repos pr create --organization=${org} --project=team --repository=r`,
+    `az repos pr create ${pinned} --title "fix (x)"`,
+    // An attached short value is read as argparse reads it.
+    `az repos pr create --org ${org} -pteam -r r`,
+    // Quoted names and values run the same program with the same words.
+    `"az" repos pr create ${pinned} --description "cc @alice"`,
+    `{ az repos pr create ${pinned}; }`,
+    `sudo -u x az repos pr create ${pinned}`,
+    'az account set --subscription "$SUB"',
+    'az group create -n "$RG" -l eastus',
+    'git -C "$DIR" status',
+    'git commit -m "Open pr for repo docs"',
+    'git commit -m "Pin az cli version"',
     `az repos pr create --org '${org}' -p "team" -r r --detect true --title "fix x"`,
     `AZURE_DEVOPS_EXT_PAT=x az repos pr create ${pinned} \\\n  --draft`,
     "az repos pr list",
