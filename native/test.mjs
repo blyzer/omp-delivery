@@ -157,7 +157,9 @@ try {
         conflict: false,
       },
     );
-    assert.equal((await inspect("stack"))[0].revision, state.revision);
+    const top = (await inspect("stack"))[0];
+    assert.equal(top.revision, state.revision);
+    assert.deepEqual([top.bookmarks, top.remote], [["delivery-test"], false]);
     await assert.rejects(snapshot, /unsnapshotted/);
     writeFileSync(added, Buffer.alloc(1024 * 1024 + 1));
     await assert.rejects(snapshot, /JJ skipped working files/);
@@ -337,6 +339,33 @@ try {
       recentIds,
     );
     assert.equal(operations[0].id, operation());
+    // Changes a remote bookmark reaches are already pushed; the rest is the
+    // local stack. The colocated "git" pseudo-remote does not count.
+    const bare = join(parent, mode.slice(2) + "-remote.git");
+    command(parent, "git", "init", "-q", "--bare", bare);
+    runJJ("git", "remote", "add", "pushed", bare);
+    const author = [
+      "--config",
+      "user.name=Example",
+      "--config",
+      "user.email=test@example.org",
+    ];
+    runJJ(...author, "new", "root()", "-m", "base");
+    writeFileSync(join(cwd, "example"), "base");
+    runJJ("bookmark", "create", "pushed-base", "-r", "@");
+    runJJ(...author, "new", "-m", "top");
+    writeFileSync(join(cwd, "example"), "top");
+    runJJ("bookmark", "create", "local-top", "-r", "@");
+    runJJ("git", "push", "--remote", "pushed", "--bookmark", "pushed-base");
+    assert.deepEqual(
+      (await inspect("stack"))
+        .slice(0, 2)
+        .map((row) => [row.summary, row.bookmarks, row.remote]),
+      [
+        ["top", ["local-top"], false],
+        ["base", ["pushed-base"], true],
+      ],
+    );
     // Create two operation heads without letting a CLI read reconcile them.
     const fork = operation();
     runJJ("bookmark", "create", "first-head", "-r", "@");

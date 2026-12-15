@@ -2,7 +2,10 @@
 use super::{blocking, load};
 use anyhow::Context;
 use futures_util::{StreamExt, TryStreamExt};
-use jj_lib::{object_id::ObjectId, op_walk, repo::Repo, revset::ResolvedRevsetExpression};
+use jj_lib::{
+    git::REMOTE_NAME_FOR_LOCAL_GIT_REPO, object_id::ObjectId, op_walk, repo::Repo,
+    revset::ResolvedRevsetExpression,
+};
 use napi_derive::napi;
 
 // load_at_head() can merge divergent operations. Inspection must never do so.
@@ -135,6 +138,11 @@ pub struct StackRow {
     pub parents: Vec<String>,
     pub summary: String,
     pub conflict: bool,
+    // Local bookmarks pointing at this commit.
+    pub bookmarks: Vec<String>,
+    // Reachable from a bookmark on a real remote (not the colocated "git"
+    // pseudo-remote): already pushed, so not part of the local stack.
+    pub remote: bool,
 }
 
 #[napi]
@@ -148,9 +156,24 @@ pub async fn jj_stack(cwd: String) -> napi::Result<Vec<StackRow>> {
                 .get_wc_commit_id(ws.workspace_name())
                 .context("Workspace has no working copy")?;
             // Match ancestors(@, 20) across every parent, including merges.
-            let revset = ResolvedRevsetExpression::commit(head.clone())
-                .ancestors_range(0..20)
-                .evaluate(repo.as_ref())?;
+            let window = ResolvedRevsetExpression::commit(head.clone()).ancestors_range(0..20);
+            let revset = window.clone().evaluate(repo.as_ref())?;
+            let view = repo.view();
+            let pushed: Vec<_> = view
+                .all_remote_bookmarks()
+                .filter(|(symbol, _)| symbol.remote != REMOTE_NAME_FOR_LOCAL_GIT_REPO)
+                .flat_map(|(_, remote)| remote.target.present_adds().cloned())
+                .collect();
+            let on_remote: std::collections::HashSet<_> =
+                ResolvedRevsetExpression::commits(pushed)
+                    .ancestors()
+                    .intersection(&window)
+                    .evaluate(repo.as_ref())?
+                    .stream()
+                    .try_collect::<Vec<_>>()
+                    .await?
+                    .into_iter()
+                    .collect();
             let mut ids = revset.stream();
             let mut rows = Vec::new();
             while let Some(id) = ids.try_next().await? {
@@ -166,6 +189,11 @@ pub async fn jj_stack(cwd: String) -> napi::Result<Vec<StackRow>> {
                         .unwrap_or_default()
                         .to_owned(),
                     conflict: commit.has_conflict(),
+                    bookmarks: view
+                        .local_bookmarks_for_commit(&id)
+                        .map(|(name, _)| name.as_str().to_owned())
+                        .collect(),
+                    remote: on_remote.contains(&id),
                 });
             }
             Ok(rows)
