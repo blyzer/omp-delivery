@@ -367,8 +367,20 @@ export function delivery(options, overrides = {}) {
   // API call, checked by its method, body and endpoint).
   const teaPull = { create: "create", c: "create" };
   const trees = {
-    gh: { pr: { create: "create", new: "create" }, api: "api" },
-    glab: { mr: { create: "create", new: "create" }, api: "api" },
+    gh: {
+      pr: { create: "create", new: "create" },
+      // Asks Copilot to open a pull request in any repository.
+      "agent-task": { create: "create" },
+      api: "api",
+    },
+    glab: {
+      mr: { create: "create", new: "create" },
+      // Opens a merge request for each change of the stack.
+      stack: { sync: "create" },
+      // api_host and api_protocol send every call to another server.
+      config: { set: "config" },
+      api: "api",
+    },
     tea: { pulls: teaPull, pull: teaPull, pr: teaPull, api: "api" },
     az: {
       repos: { pr: { create: "create" } },
@@ -393,62 +405,118 @@ export function delivery(options, overrides = {}) {
       "--config-env",
     ],
   };
-  const rank = { create: 3, unknown: 3, azapi: 2, api: 2 };
+  // Options known to take no value, so the next word may be a subcommand.
+  const flags = {
+    gh: [],
+    glab: [],
+    tea: [],
+    az: ["--debug", "--verbose", "--only-show-errors", "-y", "--yes"],
+    git: [
+      "-p",
+      "--paginate",
+      "-P",
+      "--no-pager",
+      "--bare",
+      "--no-replace-objects",
+      "--literal-pathspecs",
+      "--glob-pathspecs",
+      "--noglob-pathspecs",
+      "--icase-pathspecs",
+      "--no-optional-locks",
+      "--no-lazy-fetch",
+      "--no-advice",
+    ],
+  };
+  const rank = { create: 3, unknown: 3, config: 2, azapi: 2, api: 2 };
   const worse = (a, b) => ((rank[b?.kind] ?? 0) > (rank[a?.kind] ?? 0) ? b : a);
+  const unknown = { kind: "unknown" };
   // What a call does: { kind, at } or null. A word the shell rewrites where
-  // a subcommand may stand is "unknown". A word after an option that may or
-  // may not take a value is read both ways, and the worse reading counts.
-  function action(tool, args) {
-    function walk(node, i, afterFlag) {
+  // a subcommand may stand is "unknown", unless its fixed start rules every
+  // subcommand out. A word after an option that may or may not take a value
+  // is read both ways, and the worse reading counts. With `open` (a program
+  // named in another command's words, such as xargs gh pr), more arguments
+  // may be added when it runs: a placeholder ({}, :::) or running out of
+  // words before a subcommand is reached is "unknown".
+  function action(tool, args, open) {
+    const root = trees[tool];
+    function walk(node, i) {
+      let best = null;
+      let afterFlag = false;
       for (; i < args.length; i++) {
         const w = args[i];
-        if (w.dynamic) return { kind: "unknown" };
         const t = w.text;
-        if (t === "--") continue;
-        if (t.length > 1 && t.startsWith("-")) {
-          if (valued[tool].includes(t)) i++;
-          else afterFlag = !t.includes("=");
-          continue;
+        if (open && (/\{\w*\}/.test(t) || /^:::/.test(t)))
+          return worse(best, unknown);
+        let next;
+        if (w.dynamic) {
+          // An option with a value the shell fills in.
+          if (!w.split && /^--?[\w-]+=/.test(w.prefix)) {
+            afterFlag = false;
+            continue;
+          }
+          if (w.split || !w.prefix) return worse(best, unknown);
+          if (w.prefix.startsWith("-")) {
+            afterFlag = true;
+            continue;
+          }
+          const p = w.prefix.toLowerCase();
+          if (Object.keys(node).some((k) => k.startsWith(p)))
+            return worse(best, unknown);
+        } else {
+          if (t === "--") continue;
+          if (t.length > 1 && t.startsWith("-")) {
+            if (valued[tool].includes(t)) i++;
+            else afterFlag = !flags[tool].includes(t) && !t.includes("=");
+            continue;
+          }
+          next = Object.hasOwn(node, t.toLowerCase())
+            ? node[t.toLowerCase()]
+            : undefined;
         }
-        const next = Object.hasOwn(node, t.toLowerCase())
-          ? node[t.toLowerCase()]
-          : undefined;
         const asCommand =
           next === undefined
             ? null
             : typeof next === "string"
               ? { kind: next, at: i }
-              : walk(next, i + 1, false);
-        return afterFlag
-          ? worse(asCommand, walk(node, i + 1, false))
-          : asCommand;
+              : walk(next, i + 1);
+        if (!afterFlag) return worse(best, asCommand);
+        // Read the word as the option's value, and go on.
+        best = worse(best, asCommand);
+        afterFlag = false;
       }
-      return null;
+      return worse(best, open && node !== root ? unknown : null);
     }
-    return walk(trees[tool], 0, false);
+    return walk(root, 0);
   }
+  // Body options, also inside a cluster after -i (-if a=b).
   const bodyFlag =
-    /^(?:-[fFd]|--(?:field|Field|raw-field|input|data))(?:=|$)|^-[fFd]./;
+    /^(?:-i*[fFd]|--(?:field|Field|raw-field|input|data))(?:=|$)|^-i*[fFd]./;
   // gh, glab and tea api: a write to `collection`, or `mutation` anywhere.
   // They send GET unless a method is given or a body is passed. A word the
-  // shell rewrites could be the method, a field or the endpoint.
+  // shell rewrites could be the method, a field or the endpoint, unless it
+  // starts with fixed text that is not an option and is not split.
   function apiCreates(args, collection, mutation) {
-    if (args.some((w) => w.dynamic)) return true;
+    if (
+      args.some(
+        (w) => w.dynamic && (w.split || !w.prefix || w.prefix.startsWith("-")),
+      )
+    )
+      return true;
     let method;
     let writes = false;
     const endpoints = [];
     for (let i = 0; i < args.length; i++) {
       const t = args[i].text;
-      const m = /^(?:-X|--method)(?:=?(.+))?$/.exec(t);
+      const m = /^(?:-i*X|--method)(?:=?(.+))?$/.exec(t);
       if (m) method = m[1] ?? args[++i]?.text;
       else if (bodyFlag.test(t)) {
         writes = true;
-        if (/^(?:-[fFd]|--[\w-]+)$/.test(t)) i++;
+        if (/^(?:-i*[fFd]|--[\w-]+)$/.test(t)) i++;
       } else if (!t.startsWith("-")) endpoints.push(t);
     }
     if (method !== undefined) writes = !/^get$/i.test(method);
     if (!writes) return false;
-    if (args.some((w) => w.text.includes(mutation))) return true;
+    if (args.some((w) => w.dynamic || w.text.includes(mutation))) return true;
     return endpoints.some((t) => endsIn(t, collection));
   }
   // Whether a path names `collection` itself, as a server reads it: decoded
@@ -507,9 +575,16 @@ export function delivery(options, overrides = {}) {
     // A file read as the body stays the body; a file anywhere else could
     // hold more options.
     const body = devopsInvoke ? ["in-file"] : ["body"];
+    // A URL whose host is fixed text and not Azure DevOps is left alone.
+    const elsewhere = (w) => {
+      const fixed = w.prefix.replace(/^--?[\w-]+=/, "");
+      return (
+        !w.split && /^https?:\/\/[^/?#]+[/?#]/i.test(fixed) && !devops(fixed)
+      );
+    };
     const unknown = args.some(
       (w, i) =>
-        w.dynamic ||
+        (w.dynamic && !(!devopsInvoke && elsewhere(w))) ||
         (fromFile(w) &&
           !(
             i > 0 &&
@@ -519,10 +594,6 @@ export function delivery(options, overrides = {}) {
           )),
     );
     const urls = devopsInvoke ? [] : argparse(args, ["url", "uri"], ["u"]);
-    const devops = (url) =>
-      /^https?:\/\/(?:dev\.azure\.com|[^/]+\.visualstudio\.com)(?:[/:]|$)/i.test(
-        url ?? "",
-      ) || (url ?? "").startsWith("https://" + c.host + "/");
     if (
       !devopsInvoke &&
       urls.length &&
@@ -547,6 +618,21 @@ export function delivery(options, overrides = {}) {
       ).length > 0;
     return mentions && writes;
   }
+  // Whether a URL may reach Azure DevOps, as a client reads its host. A URL
+  // that does not parse may.
+  function devops(url) {
+    let host;
+    try {
+      host = new URL(url ?? "").hostname.toLowerCase().replace(/\.+$/, "");
+    } catch {
+      return true;
+    }
+    return (
+      host === "dev.azure.com" ||
+      host.endsWith(".visualstudio.com") ||
+      host === c.host.toLowerCase()
+    );
+  }
   function endsInAny(text, word) {
     let decoded = text;
     try {
@@ -560,7 +646,9 @@ export function delivery(options, overrides = {}) {
       .filter((call) => call.program === tool || call.overflow)
       .map((call) => ({
         ...call,
-        does: call.overflow ? { kind: "unknown" } : action(tool, call.args),
+        does: call.overflow
+          ? unknown
+          : action(tool, call.args, call.indirect === "args"),
       }));
   }
   // The project named by -R/--repo. pflag lets the last -R win and accepts
@@ -614,7 +702,20 @@ export function delivery(options, overrides = {}) {
   // A call allowed to create must run as written: nothing before it that
   // could change its arguments, and no word the shell rewrites.
   const plain = (call) => call.direct && !call.words.some((w) => w.dynamic);
+  // A command the guard fails to read is refused.
   const guard = c.protectPR
+    ? async (event, ctx) => {
+        try {
+          return await screen(event, ctx);
+        } catch (e) {
+          return {
+            block: true,
+            reason: "The PR guard could not read this command: " + e.message,
+          };
+        }
+      }
+    : null;
+  const screen = c.protectPR
     ? async (event, ctx) => {
         const input = event.input ?? {};
         const refuse = (reason) => ({ block: true, reason });
@@ -626,6 +727,19 @@ export function delivery(options, overrides = {}) {
             if (does?.kind === "unknown")
               return refuse(
                 "Write glab subcommands plainly, without quotes, variables or braces",
+              );
+            if (
+              does?.kind === "config" &&
+              args
+                .slice(does.at + 1)
+                .some(
+                  (w) =>
+                    w.dynamic ||
+                    /^(?:api_host|api_protocol|host)$/i.test(w.text),
+                )
+            )
+              return refuse(
+                "glab api_host, api_protocol and host cannot be changed while merge requests are guarded",
               );
             if (
               does?.kind === "api" &&
@@ -644,6 +758,13 @@ export function delivery(options, overrides = {}) {
           const creates = found.filter((call) => call.does?.kind === "create");
           if (!creates.length) return;
           try {
+            // These send glab's API calls to another server or protocol.
+            check(
+              !/(?:GITLAB_API_HOST|API_PROTOCOL)/i.test(
+                String(input.command ?? ""),
+              ),
+              "Do not set GITLAB_API_HOST or GLAB_API_PROTOCOL with glab mr create",
+            );
             for (const call of creates)
               check(
                 plain(call) && pinnedGitLab(glabRepo(call.args)),

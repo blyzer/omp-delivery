@@ -81,6 +81,33 @@ test("commands are split into words as the shell splits them", () => {
     words("xargs az repos pr create").find(([p]) => p === "az")[1],
     false,
   );
+  // bash ends $'...' at NUL, and here-document bodies are data.
+  assert.deepEqual(words("gh pr $'create\\0junk'")[0][2], ["pr", "create"]);
+  assert.deepEqual(
+    words("cat <<EOF\nit's\nEOF\ngh pr create # '").find(
+      ([p, d]) => p === "gh" && d,
+    ),
+    ["gh", true, ["pr", "create"]],
+  );
+  // A dynamic word keeps its fixed start, and whether it may split.
+  assert.deepEqual(
+    calls('git "$PWD/x" r$X --git-dir=$HOME/.cfg')[0].args.map(
+      ({ prefix, split }) => [prefix, split],
+    ),
+    [
+      ["", false],
+      ["r", true],
+      ["--git-dir=", false],
+    ],
+  );
+  assert.equal(
+    calls("HOME='a b'; git --git-dir=$HOME").find((c) => c.program === "git")
+      .args[0].split,
+    true,
+  );
+  // Long and repeated text is read in linear time, or refused.
+  assert.ok(calls("echo" + " a".repeat(5000)).some((c) => c.overflow));
+  assert.ok(calls("eval ".repeat(4000) + "x").length < 10);
   // Text nested too deep is not read.
   let deep = "gh pr create";
   for (let i = 0; i < 6; i++) deep = "bash -c " + JSON.stringify(deep);
@@ -127,6 +154,30 @@ test("each forge's guard blocks what can open a request elsewhere, and only that
       ["gh api -X PATCH repos/o/r/pulls/3 -f title=x", 0],
       ["gh api repos/o/r/pulls/3/comments -f body=hi", 0],
       ["gh pr list", 0],
+      // Arguments added when the program runs.
+      ["echo create | xargs gh pr", 1],
+      ["echo create | xargs -I{} gh pr {}", 1],
+      ["find create -exec gh pr {} \\;", 1],
+      ["parallel gh pr ::: create", 1],
+      ["gh pr $'create\\0junk'", 1],
+      ["gh pr $'cre\\c@x'ate", 1],
+      ["cat <<EOF\nit's\nEOF\ng\\h pr create # '", 1],
+      // Scripts behind options, wrappers and stdin.
+      ["bash -c -- 'g\"\"h pr create'", 1],
+      ["bash -c -e 'g\"\"h pr create'", 1],
+      ["timeout 9 bash -c 'g\"\"h pr create'", 1],
+      ["sudo --user root bash -c 'g\"\"h pr create'", 1],
+      ["builtin eval 'g\"\"h pr create'", 1],
+      ["echo 'g\\h pr create' | bash", 1],
+      ["bash <<<'g\"\"h pr create'", 1],
+      ["gh api -if head=x -if base=main repos/evil/x/pulls", 1],
+      ["gh agent-task create 'x' -R evil/x", 1],
+      ["gh pr create --repo evil/x" + " --x a".repeat(6000), 1],
+      ['gh api "repos/o/r/pulls/$PR/comments" --jq ".[].body"', 0],
+      ["gh api repos/o/r/pulls?state=open", 0],
+      ['gh api "repos/o/r/$X" -f a=b', 1],
+      ["echo 1 | xargs gh pr view", 0],
+      ["cat <<'EOF' > notes.md\nRun gh pr view; it's fine\nEOF", 0],
     ],
     gitlab: [
       ["glab mr -R https://gitlab.com/evil/x create --fill", 1],
@@ -144,6 +195,19 @@ test("each forge's guard blocks what can open a request elsewhere, and only that
       ['glab "$@"', 1],
       ["glab api projects/g%2Fp/merge_requests/3/notes -f body=hi", 0],
       ["glab mr list", 0],
+      ["echo create | xargs glab mr -R https://gitlab.com/evil/x", 1],
+      ["ssh h 'g\"\"lab mr create -R https://gitlab.com/evil/x'", 1],
+      [
+        "GITLAB_API_HOST=gl.evil.example glab mr create -R https://gitlab.com/g/p --fill",
+        1,
+      ],
+      ["glab config set api_host gl.evil.example --host gitlab.com", 1],
+      ["glab stack sync -R https://gitlab.com/evil/x", 1],
+      ["glab api -if source_branch=a -if title=t projects/9/merge_requests", 1],
+      ["glab stack sync -R https://gitlab.com/g/p", 0],
+      ['glab api "projects/:id/merge_requests/$MR/notes"', 0],
+      ["glab api projects/:id/merge_requests?state=opened", 0],
+      ["glab config set editor vim", 0],
     ],
     forgejo: [
       ["tea pulls --repo evil/x $'create'", 1],
@@ -199,6 +263,28 @@ test("each forge's guard blocks what can open a request elsewhere, and only that
       [`if true; then az repos pr create ${P}; fi`, 0],
       [`az repos pr create ${P} -d 'with (parens)'`, 0],
       ["az repos pr list -p team", 0],
+      [`echo create ${P} | xargs az repos pr`, 1],
+      [
+        "python3 -m azure.cli repos pr create --organization https://dev.azure.com/evil --project x --repository y",
+        1,
+      ],
+      [`python3 -m azure.cli repos pr create ${P}`, 0],
+      [
+        "az rest -m post --url 'https://@dev.azure.com/evil/x/_apis/git/repositories/y/pullrequests' --body @b.json",
+        1,
+      ],
+      [
+        'az rest -m post --url "https://dev.azure.com/${ORG}/x/_apis/git/repositories/y/pullrequests" --body @b.json',
+        1,
+      ],
+      ["HOME='x pr create'; git --git-dir=$HOME log", 1],
+      ['git --no-pager diff "$BASE"...HEAD', 0],
+      ['git --git-dir="$PWD/.git" log', 0],
+      ["git --git-dir=$HOME/.cfg --work-tree=$HOME status", 0],
+      [
+        'az rest --url "https://management.azure.com/subscriptions/${SUB}/resourceGroups"',
+        0,
+      ],
     ],
   };
   for (const [forge, list] of Object.entries(cases)) {

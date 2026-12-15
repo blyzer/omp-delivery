@@ -24,7 +24,7 @@ At 31e0901, `npm test` runs 63 cases. Without jj on PATH, 3 JJ cases skip; CI se
 - Bitbucket commit status paging: up to ten pages read by number, with a total mismatch, a repeated status key or too many pages reported as `unknown`. Bitbucket's OpenAPI specification (`api.bitbucket.org/swagger.json`) documents `key` as fixed for a status on its commit, which the repeated-key check relies on. It doesn't list `page` for this endpoint, and it tells clients to follow `next` rather than build URLs. If Bitbucket ignored `page`, the second request would repeat the first page's keys and the result would be `unknown`, not wrong.
 - The Azure DevOps `threads` action.
 - The GitLab merge request guard, including clustered `-R` flags, continued lines, wrapped calls and host-prefixed paths that it must refuse.
-- The shell reader behind every guard (`tests/guard.test.js`): quotes, `$'...'`, words the shell rewrites, substitutions, `bash -c` strings, wrappers and redirections, and per forge the bypasses and false blocks found in review.
+- The shell reader behind every guard (`tests/guard.test.js`): quotes, `$'...'`, words the shell rewrites, substitutions, `bash -c` strings, wrappers and redirections, here-documents, scripts behind options and wrappers, placeholders added at run time, long input, and per forge the bypasses and false blocks found in two reviews.
 - The Forgejo and Azure DevOps pull request guards: every `tea` creation and `tea api` write to pulls is refused, and `az repos pr create` is allowed only with the pinned organization, project and repository, refusing repeated or prefixed flags, expansions, `@file` values, the `git pr` aliases and `az devops invoke` or `az rest` writes.
 - Native Git and JJ inspection and the prebuilt installer.
 
