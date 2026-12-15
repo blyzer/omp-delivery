@@ -33,6 +33,13 @@ const words = (command) =>
     c.args.map((w) => w.text + (w.dynamic ? "*" : "")),
   ]);
 
+test("long runner options are read in linear time", () => {
+  const start = Date.now();
+  calls(`parallel -l ${"1".repeat(160000)}x gh pr view {}`);
+  calls("echo | xargs -I X " + "nice ".repeat(4000) + "X");
+  assert.ok(Date.now() - start < 2000);
+});
+
 test("commands are split into words as the shell splits them", () => {
   assert.deepEqual(words(`"g"h pr 'cre'ate $'\\x2d'R x`)[0], [
     "gh",
@@ -192,6 +199,15 @@ test("each forge's guard blocks what can open a request elsewhere, and only that
       ["echo create | parallel --er QQ gh pr QQ", 1],
       ["PARALLEL='-I QQ' bash -c 'echo create | parallel gh pr QQ'", 1],
       ["export PARALLEL='-I QQ'; echo create | parallel gh pr QQ", 1],
+      ["echo gh | xargs -I X sh -c 'xargs X pr create'", 1],
+      ["echo gh | xargs -I X sh -c 'find . -exec X pr create \;'", 1],
+      ["xargs -I X sh -c 'xargs -I Y X pr Y'", 1],
+      [`echo gh | xargs -I X env ${"A=1 ".repeat(20)}X pr create`, 1],
+      [`echo gh | xargs -I X ${"nice ".repeat(16)}X pr create`, 1],
+      ["echo gh | xargs -I X flock /tmp/l X pr create", 1],
+      ["echo gh | xargs -I X ssh -p 22 host X pr create", 1],
+      ["echo gh | xargs -I X strace -f X pr create", 1],
+      ["echo x | xargs -I X flock /tmp/l echo X", 0],
       // GNU parallel's own options are known.
       ["echo 1 | parallel --plus gh pr view {}", 0],
       ["echo 1 | parallel --header : --csv gh pr view {}", 0],

@@ -379,7 +379,7 @@ function holderOf(spec, name, value) {
 }
 // A value Getopt::Long takes from the next word for an optional option.
 const numeric = (text) =>
-  /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(text);
+  /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(text);
 function nextValue(spec, words, i, name) {
   const next = words[i + 1];
   if (!spec.nextOptional || !next || next.text.startsWith("-")) return false;
@@ -505,23 +505,44 @@ const PASSING = new Set([
   "ionice",
   "chrt",
   "taskset",
+  "doas",
+  "time",
+  "strace",
+  "ltrace",
+  "watch",
+  "unbuffer",
 ]);
+// Programs that run the next one after one word of their own: a lock file,
+// a new root, a host.
+const PASSING_AFTER_ONE = new Set(["flock", "chroot", "ssh"]);
 // The indexes where the program of a command starting at `i` may stand:
 // past wrappers, their options, values that may belong to an option,
-// numbers and assignments, and the first other word. At most 16 words.
-function programAt(words, i) {
+// numbers and assignments, and the first other word. `seen` is shared by
+// every start in one command, so words are scanned once in all.
+function programAt(words, i, seen = new Set()) {
   const out = [];
-  for (let n = 0; words[i] && n < 16; n++, i++) {
+  let owed = 0;
+  for (let n = 0; words[i]; n++, i++) {
+    if (seen.has(i)) break;
+    seen.add(i);
     out.push(i);
     const t = words[i].text;
     if (words[i].dynamic) break;
     const prev = n > 0 ? words[i - 1].text : "";
-    const passes =
+    let passes =
       PASSING.has(base(t)) ||
       /^[A-Za-z_]\w*=/.test(t) ||
       t.startsWith("-") ||
       /^\d/.test(t) ||
       (/^-[^=]*$/.test(prev) && prev !== "--");
+    if (PASSING_AFTER_ONE.has(base(t))) {
+      owed = 1;
+      continue;
+    }
+    if (!passes && owed && !t.startsWith("-")) {
+      owed--;
+      passes = true;
+    }
     if (!passes) break;
   }
   return out;
@@ -710,7 +731,10 @@ export function calls(text, depth = 0, steady, outer, parallelEnv) {
       }
     }
     const runnerOf = (j) => enclosing[j];
-    const programs = new Set([...starts].flatMap((k) => programAt(rest, k)));
+    const scanned = new Set();
+    const programs = new Set(
+      [...starts].flatMap((k) => programAt(rest, k, scanned)),
+    );
     for (let j = 0; j < rest.length; j++) {
       const r = runnerOf(j);
       const holders = r ? both(r.holders, outer) : outer;
@@ -718,7 +742,7 @@ export function calls(text, depth = 0, steady, outer, parallelEnv) {
       const name = base(rest[j].text);
       const after = rest.slice(j + 1);
       if (j > 0 && TOOLS.has(name)) call(name, j, "args", holders);
-      else if (r && programs.has(j) && holds(rest[j].text, r.holders))
+      else if (r && programs.has(j) && holds(rest[j].text, holders))
         for (const tool of TOOLS) call(tool, j, "args", holders);
       if (SHELLS.has(name) || name === "eval") {
         const run = script(name, after);
