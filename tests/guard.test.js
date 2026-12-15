@@ -33,6 +33,13 @@ const words = (command) =>
     c.args.map((w) => w.text + (w.dynamic ? "*" : "")),
   ]);
 
+test("long runner options are read in linear time", () => {
+  const start = Date.now();
+  calls(`parallel -l ${"1".repeat(160000)}x gh pr view {}`);
+  calls("echo | xargs -I X " + "nice ".repeat(4000) + "X");
+  assert.ok(Date.now() - start < 2000);
+});
+
 test("commands are split into words as the shell splits them", () => {
   assert.deepEqual(words(`"g"h pr 'cre'ate $'\\x2d'R x`)[0], [
     "gh",
@@ -159,6 +166,67 @@ test("each forge's guard blocks what can open a request elsewhere, and only that
       ["echo create | xargs -I{} gh pr {}", 1],
       ["find create -exec gh pr {} \\;", 1],
       ["parallel gh pr ::: create", 1],
+      ["echo pr | xargs -I X gh X create", 1],
+      ["echo create | xargs --replace=ZZ gh pr ZZ", 1],
+      ["echo create | xargs -iQQ gh pr QQ", 1],
+      ["parallel -I @@ gh pr @@ ::: create", 1],
+      ["parallel gh pr {1} ::: create", 1],
+      ["echo gh | xargs -I X X pr create", 1],
+      ["find . -name gh -exec {} pr create \\;", 1],
+      ["echo 3 | xargs -I X gh pr view X", 0],
+      ["ls | xargs -I{} cp {} /tmp", 0],
+      // Runner options as the runners read them.
+      ["echo create | xargs -0I X gh pr X", 1],
+      ["echo create | xargs --repl=X gh pr X", 1],
+      ["parallel --replace X gh pr X ::: create", 1],
+      ["parallel -i X gh pr X ::: create", 1],
+      ["parallel --rpl 'QQ s/x//' gh pr QQ ::: create", 1],
+      ["PARALLEL='-I QQ' parallel gh pr QQ ::: create", 1],
+      ["echo create | sem -I X gh pr X", 1],
+      // Placeholders behind wrapper options, in nested runners, and from
+      // separators, replacement options and PARALLEL set elsewhere.
+      ["echo gh | xargs -I X nice -n 5 X pr create", 1],
+      ["echo gh | xargs -I X timeout -s KILL 5 X pr create", 1],
+      ["echo gh | xargs -I X sudo -u root X pr create", 1],
+      ["echo gh | xargs -I X env -C /tmp X pr create", 1],
+      ["echo gh | xargs -I X taskset -c 0 X pr create", 1],
+      ["echo gh | parallel nice -n 5 {} pr create", 1],
+      ["echo create | xargs -I X find . -exec gh pr X \;", 1],
+      ["echo gh | xargs -I X parallel X pr create ::: 1", 1],
+      ["parallel --arg-sep QQ gh pr QQ create", 1],
+      ["echo create | parallel -I X -l X gh pr X", 1],
+      ["echo create | parallel --rpl 'QQ(\\d) s/x//' gh pr QQ1", 1],
+      ["echo create | parallel --er QQ gh pr QQ", 1],
+      ["PARALLEL='-I QQ' bash -c 'echo create | parallel gh pr QQ'", 1],
+      ["export PARALLEL='-I QQ'; echo create | parallel gh pr QQ", 1],
+      ["echo gh | xargs -I X sh -c 'xargs X pr create'", 1],
+      ["echo gh | xargs -I X sh -c 'find . -exec X pr create \;'", 1],
+      ["xargs -I X sh -c 'xargs -I Y X pr Y'", 1],
+      [`echo gh | xargs -I X env ${"A=1 ".repeat(20)}X pr create`, 1],
+      [`echo gh | xargs -I X ${"nice ".repeat(16)}X pr create`, 1],
+      ["echo gh | xargs -I X flock /tmp/l X pr create", 1],
+      ["echo gh | xargs -I X ssh -p 22 host X pr create", 1],
+      ["echo gh | xargs -I X strace -f X pr create", 1],
+      ["echo x | xargs -I X flock /tmp/l echo X", 0],
+      // GNU parallel's own options are known.
+      ["echo 1 | parallel --plus gh pr view {}", 0],
+      ["echo 1 | parallel --header : --csv gh pr view {}", 0],
+      ["echo 1 | parallel --resume --joblog j --wd /tmp gh pr view {}", 0],
+      ["echo 1 | parallel -s 100 -x -l 2 gh pr view {}", 0],
+      ["echo x | xargs -I X nice -n 5 echo X", 0],
+      // Placeholders reach scripts and quoted commands.
+      ["echo create | xargs -I X sh -c 'gh pr X'", 1],
+      ["echo gh | xargs -I X sh -c 'X pr create'", 1],
+      ["parallel 'gh pr' ::: create", 1],
+      ["echo create | rush 'gh pr {}'", 1],
+      // Placeholders count only where the runner's command can use them.
+      ["ls | xargs -I{} cp {} {}.bak", 0],
+      ["find . -name '*.txt' -exec mv {} {}.old \\;", 0],
+      ["parallel -j4 gzip {} ::: *.log", 0],
+      ["echo a | xargs -I P echo PR P", 0],
+      ["git ls-files | xargs grep -il pr", 0],
+      ["find . -name '*.js' | xargs sed -ie 's/foo/bar/'", 0],
+      ["parallel --bar -j 8 --keep-order gzip {} ::: *.log", 0],
       ["gh pr $'create\\0junk'", 1],
       ["gh pr $'cre\\c@x'ate", 1],
       ["cat <<EOF\nit's\nEOF\ng\\h pr create # '", 1],
@@ -264,6 +332,9 @@ test("each forge's guard blocks what can open a request elsewhere, and only that
       [`az repos pr create ${P} -d 'with (parens)'`, 0],
       ["az repos pr list -p team", 0],
       [`echo create ${P} | xargs az repos pr`, 1],
+      [`echo create | xargs -I X az repos pr X ${P.replace("org", "evil")}`, 1],
+      ["find . -name '*.md' -exec git add {} \\;", 0],
+      ["ls | xargs -I F git log -- F", 0],
       [
         "python3 -m azure.cli repos pr create --organization https://dev.azure.com/evil --project x --repository y",
         1,
