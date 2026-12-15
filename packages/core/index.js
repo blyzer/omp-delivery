@@ -125,8 +125,14 @@ export function delivery(options, overrides = {}) {
   check(
     c.readinessChecks === undefined ||
       (Array.isArray(c.readinessChecks) &&
-        c.readinessChecks.every((x) => ["draft", "approval"].includes(x))),
-    "readinessChecks may list draft and approval",
+        c.readinessChecks.every((x) =>
+          ["draft", "approval", "stack"].includes(x),
+        )),
+    "readinessChecks may list draft, approval and stack",
+  );
+  check(
+    c.trunk === undefined || (typeof c.trunk === "string" && c.trunk.trim()),
+    "trunk must name a branch",
   );
   validateRoutes(c.routes, overrides, special);
   check(["git", "jj"].includes(c.vcs), "Choose git or jj");

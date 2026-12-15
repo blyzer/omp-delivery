@@ -154,3 +154,127 @@ test("network failures do not leak the server body", async () => {
     message: "Provider HTTP 403",
   });
 });
+test("forges report base, head and trunk for the stack check", async () => {
+  const stack = { readinessChecks: ["stack"] };
+  const read = async (create, config, host, rows) => {
+    const urls = [];
+    const ctx = fixture(host, rows);
+    const fetch = ctx.fetch;
+    ctx.fetch = (url, opts) => (urls.push(url.pathname), fetch(url, opts));
+    const p = await create(config).pull({ pr: 1 }, ctx);
+    return { fields: [p.base, p.head, p.trunk], urls };
+  };
+  // GitLab reads the project's default branch only when the check needs it.
+  const mr = {
+    state: "opened",
+    sha: revision,
+    target_branch: "feature-a",
+    source_branch: "feature-b",
+    head_pipeline: { status: "success", sha: revision },
+  };
+  const gl = await read(gitlab, { repo, ...stack }, "gitlab.com", [
+    mr,
+    { default_branch: "main" },
+  ]);
+  assert.deepEqual(gl.fields, ["feature-a", "feature-b", "main"]);
+  assert.equal(gl.urls.at(-1), "/api/v4/projects/team%2Fproject");
+  const named = await read(
+    gitlab,
+    { repo, ...stack, trunk: "main" },
+    "gitlab.com",
+    [mr],
+  );
+  assert.equal(named.urls.length, 1);
+  assert.equal(
+    (await read(gitlab, { repo }, "gitlab.com", [mr])).urls.length,
+    1,
+  );
+
+  const bb = await read(bitbucket, { repo, ...stack }, "api.bitbucket.org", [
+    {
+      state: "OPEN",
+      source: { commit: { hash: revision }, branch: { name: "b" } },
+      destination: { branch: { name: "a" } },
+      links: { html: { href: "x" } },
+    },
+    { mainbranch: { name: "main" } },
+    { values: [{ state: "SUCCESSFUL", key: "k" }] },
+  ]);
+  assert.deepEqual(bb.fields, ["a", "b", "main"]);
+
+  const az = await read(
+    azure,
+    { repo: "org/" + repo, ...stack },
+    "dev.azure.com",
+    [
+      {
+        status: "active",
+        targetRefName: "refs/heads/a",
+        sourceRefName: "refs/heads/b",
+        lastMergeSourceCommit: { commitId: revision },
+      },
+      { value: [] },
+      { defaultBranch: "refs/heads/main" },
+    ],
+  );
+  assert.deepEqual(az.fields, ["a", "b", "main"]);
+
+  // Forgejo carries the default branch on the base repository.
+  const fj = await read(forgejo, { repo, ...stack }, "codeberg.org", [
+    {
+      state: "open",
+      head: { sha: revision, ref: "b" },
+      base: { ref: "a", repo: { default_branch: "main" } },
+    },
+    { state: "success", sha: revision, total_count: 1 },
+  ]);
+  assert.deepEqual(fj.fields, ["a", "b", "main"]);
+
+  // A failed default-branch read leaves trunk unknown instead of failing.
+  const ctx = {
+    fetch: async (url) =>
+      url.pathname.endsWith("/merge_requests/1")
+        ? Response.json(mr)
+        : new Response("{}", { status: 403 }),
+  };
+  const partial = await gitlab({ repo, ...stack }).pull({ pr: 1 }, ctx);
+  assert.deepEqual([partial.base, partial.trunk], ["feature-a", undefined]);
+});
+test("GitHub reports base, head and default branch", async () => {
+  const commit = {
+    oid: revision,
+    statusCheckRollup: {
+      state: "SUCCESS",
+      contexts: {
+        checkRunCountsByState: [{ state: "SUCCESS", count: 1 }],
+        statusContextCountsByState: [],
+      },
+    },
+  };
+  const ctx = {
+    run: async (_, args) => {
+      assert.match(args.join(" "), /baseRefName headRefName/);
+      return JSON.stringify({
+        data: {
+          repository: {
+            nameWithOwner: repo,
+            defaultBranchRef: { name: "main" },
+            pullRequest: {
+              state: "OPEN",
+              headRefOid: revision,
+              baseRefName: "a",
+              headRefName: "b",
+              commits: { nodes: [{ commit }] },
+            },
+          },
+        },
+      });
+    },
+  };
+  const p = await github({
+    repo,
+    tokenEnv: null,
+    host: "enterprise.example",
+  }).pull({ pr: 2 }, ctx);
+  assert.deepEqual([p.base, p.head, p.trunk], ["a", "b", "main"]);
+});

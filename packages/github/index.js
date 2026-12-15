@@ -1,8 +1,14 @@
 import { run, api, bindMcp } from "omp-delivery-core";
-import { check, project, positive, endpoint } from "omp-delivery-contracts";
+import {
+  branch,
+  check,
+  project,
+  positive,
+  endpoint,
+} from "omp-delivery-contracts";
 const query = `query($owner:String!, $name:String!, $pr:Int!){
- repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$pr){
- state headRefOid url isDraft reviewDecision
+ repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name} pullRequest(number:$pr){
+ state headRefOid url isDraft reviewDecision baseRefName headRefName
  commits(last:1){nodes{commit{oid statusCheckRollup{state contexts{
  checkRunCountsByState{state count} statusContextCountsByState{state count}
  }}}}}
@@ -153,6 +159,9 @@ export function create(config) {
         ci,
         url: p.url,
         draft: p.isDraft,
+        base: branch(p.baseRefName),
+        head: branch(p.headRefName),
+        trunk: branch(repo.defaultBranchRef?.name),
         review: p.reviewDecision,
         // reviewDecision is null when the branch rules require no review,
         // so approval cannot be told from it then.
