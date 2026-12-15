@@ -341,8 +341,23 @@ export function delivery(options, overrides = {}) {
         Array.isArray(rows),
         "Planning the JJ working copy needs the native JJ stack provider",
       );
-      changes = rows
-        .filter((r) => !r.trunk)
+      check(
+        rows.every((r) => Array.isArray(r?.bookmarks)),
+        "JJ stack rows must list their bookmarks",
+      );
+      changes = rows;
+    }
+    const listed = await call(c.forge, "pulls", {}, ctx);
+    const trunk = branch(c.trunk?.trim()) ?? listed.trunk;
+    if (changes) {
+      // Rows come top first. The native provider marks commits on the usual
+      // trunk names; a configured trunk is found through its bookmarks too.
+      const end = changes.findIndex(
+        (r) =>
+          r.trunk ||
+          (trunk && r.bookmarks.some((b) => b.split("@")[0] === trunk)),
+      );
+      changes = (end < 0 ? changes : changes.slice(0, end))
         .reverse()
         .map((r) => ({
           changeId: r.changeId,
@@ -351,11 +366,10 @@ export function delivery(options, overrides = {}) {
           bookmarks: r.bookmarks,
         }));
     }
-    const { pulls, truncated, trunk } = await call(c.forge, "pulls", {}, ctx);
     return stackPlan({
-      pulls,
-      truncated,
-      trunk: branch(c.trunk?.trim()) ?? trunk,
+      pulls: listed.pulls,
+      truncated: listed.truncated,
+      trunk,
       pr: args.pr,
       changes,
     });

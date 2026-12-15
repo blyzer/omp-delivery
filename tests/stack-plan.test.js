@@ -91,6 +91,72 @@ test("branching and duplicate heads are reported, not guessed", () => {
   assert.match(twice.notes[0], /More than one open pull request has head a/);
 });
 
+test("long-lived branches, cycles, truncation and drafts are noted", () => {
+  // Git flow: a develop -> main release PR with feature PRs into develop.
+  const flow = [
+    pr(1, "main", "develop"),
+    pr(2, "develop", "f1"),
+    pr(3, "develop", "f2"),
+  ];
+  const feature = stackPlan({ pulls: flow, trunk: "main", pr: 2 });
+  assert.equal(feature.next, 1);
+  assert.match(
+    feature.notes[0],
+    /#1 \(develop\) also has #3 on top; if develop is a long-lived branch, it is not part of this stack/,
+  );
+  // A backport from trunk: nothing that targets trunk stacks on it.
+  const backport = stackPlan({
+    pulls: [pr(4, "release", "main"), pr(1, "main", "a")],
+    trunk: "main",
+    pr: 4,
+  });
+  assert.deepEqual(
+    backport.stack.map((p) => p.pr),
+    [4],
+  );
+  assert.match(backport.notes.at(-1), /#4 merges trunk into release/);
+  // Two PRs share head a: the PR on top of it is ambiguous going up too.
+  const shared = stackPlan({
+    pulls: [pr(1, "main", "a"), pr(4, "release", "a"), pr(2, "a", "b")],
+    trunk: "main",
+    pr: 4,
+  });
+  assert.deepEqual(
+    shared.stack.map((p) => p.pr),
+    [4],
+  );
+  assert.match(
+    shared.notes.join("\n"),
+    /More than one open pull request has head a/,
+  );
+  // Cycles end with a note that names them.
+  const cycle = stackPlan({
+    pulls: [pr(1, "b", "a"), pr(2, "a", "b")],
+    trunk: "main",
+    pr: 2,
+  });
+  assert.match(cycle.notes.join("\n"), /forms a cycle/);
+  const loop = stackPlan({ pulls: [pr(1, "a", "a")], trunk: "main", pr: 1 });
+  assert.match(loop.notes.join("\n"), /#1 has the same base and head branch/);
+  // A PR past the page that was read.
+  assert.throws(
+    () => stackPlan({ pulls, trunk: "main", truncated: true, pr: 42 }),
+    /past the first page of open pull requests that was read/,
+  );
+  // No open PRs: the trunk note would mislead.
+  assert.deepEqual(
+    stackPlan({ pulls: [], trunk: undefined, changes: [] }).notes,
+    ["There are no open pull requests"],
+  );
+  // A draft at the bottom is still next, with a note.
+  const draft = stackPlan({
+    pulls: [pr(1, "main", "a", { draft: true }), pr(2, "a", "b")],
+    trunk: "main",
+    pr: 2,
+  });
+  assert.deepEqual([draft.next, draft.notes], [1, ["#1 is a draft"]]);
+});
+
 test("a JJ stack is matched to PRs through bookmarks", () => {
   const change = (changeId, bookmarks) => ({
     changeId,
@@ -397,6 +463,41 @@ test("stackPlan runs through Delivery for Git and JJ", async (t) => {
       ],
       1,
     ],
+  );
+  // A configured trunk the native flag does not know ends the stack too.
+  const develop = delivery(
+    { ...base, vcs: "jj", trunk: "develop" },
+    {
+      github: () => ({
+        pulls: () => ({
+          pulls: [pr(1, "develop", "a"), pr(5, "main", "develop")],
+          truncated: false,
+        }),
+      }),
+      jj: () => ({
+        origin: () => "github.com/team/r",
+        stack: () => [
+          { ...rows[2], trunk: false },
+          { ...rows[3], bookmarks: ["develop@origin"], trunk: false },
+          {
+            ...rows[3],
+            changeId: "yyyy",
+            bookmarks: ["develop"],
+            trunk: false,
+          },
+        ],
+      }),
+    },
+  );
+  const onDevelop = await develop.invoke("stackPlan", {}, ctx);
+  assert.deepEqual(
+    [onDevelop.changes.map((c) => c.changeId), onDevelop.next, onDevelop.notes],
+    [["kkkk"], 1, []],
+  );
+  stack = [{ changeId: "kkkk", revision: "k", summary: "a" }];
+  await assert.rejects(
+    jj.invoke("stackPlan", {}, ctx),
+    /JJ stack rows must list their bookmarks/,
   );
   stack = "text from the CLI";
   await assert.rejects(

@@ -16,7 +16,9 @@ export function stackPlan({ pulls, trunk, truncated = false, pr, changes }) {
   const notes = [];
   if (truncated)
     notes.push("Only the first page of open pull requests was read");
-  if (!trunk) notes.push("Trunk is unknown; set trunk in the configuration");
+  if (!pulls.length) notes.push("There are no open pull requests");
+  else if (!trunk)
+    notes.push("Trunk is unknown; set trunk in the configuration");
   const heads = (branch) => own.filter((p) => p.head === branch);
   const children = (p) => own.filter((q) => q.base === p.head && q !== p);
 
@@ -24,7 +26,7 @@ export function stackPlan({ pulls, trunk, truncated = false, pr, changes }) {
   if (changes) {
     // A JJ stack, bottom first: match each change's bookmarks to PR heads.
     matched = changes.map((change) => {
-      const prs = change.bookmarks.flatMap(heads);
+      const prs = (change.bookmarks ?? []).flatMap(heads);
       if (prs.length > 1)
         notes.push(
           "Change " + change.changeId + " has more than one open pull request",
@@ -46,26 +48,69 @@ export function stackPlan({ pulls, trunk, truncated = false, pr, changes }) {
   const start = own.find((p) => p.number === pr);
   check(
     start,
-    "Pull request " + pr + " is not an open pull request from this repository",
+    "Pull request " +
+      pr +
+      " is not an open pull request from this repository" +
+      (truncated
+        ? ", or is past the first page of open pull requests that was read"
+        : ""),
   );
+  if (start.base === start.head)
+    notes.push("#" + start.number + " has the same base and head branch");
   const chain = [start];
   for (let cur = start; trunk && cur.base !== trunk; ) {
-    const below = heads(cur.base).filter((p) => !chain.includes(p));
+    const all = heads(cur.base);
+    const below = all.filter((p) => !chain.includes(p));
     if (below.length !== 1) {
       notes.push(
         below.length
           ? "More than one open pull request has head " + cur.base
-          : "Branch " +
+          : all.length
+            ? "Branch " + cur.base + " under #" + cur.number + " forms a cycle"
+            : "Branch " +
               cur.base +
               " under #" +
               cur.number +
-              " has no open pull request",
+              " has no open pull request" +
+              (truncated ? " in the first page read" : ""),
       );
       break;
     }
     chain.unshift((cur = below[0]));
   }
+  // A pull request lower in the stack with other pull requests on top is
+  // likely a long-lived branch (a release or develop branch), not a link of
+  // this stack: say so rather than plan around it silently.
+  for (const p of chain.slice(0, chain.indexOf(start))) {
+    const others = children(p).filter((q) => !chain.includes(q));
+    if (others.length)
+      notes.push(
+        "#" +
+          p.number +
+          " (" +
+          p.head +
+          ") also has " +
+          others.map((q) => "#" + q.number).join(", ") +
+          " on top; if " +
+          p.head +
+          " is a long-lived branch, it is not part of this stack",
+      );
+  }
   for (let cur = start; ; ) {
+    if (cur.head === trunk) {
+      notes.push(
+        "#" +
+          cur.number +
+          " merges trunk into " +
+          cur.base +
+          "; nothing stacks on it",
+      );
+      break;
+    }
+    if (heads(cur.head).length > 1) {
+      notes.push("More than one open pull request has head " + cur.head);
+      break;
+    }
     const above = children(cur).filter((p) => !chain.includes(p));
     if (above.length !== 1) {
       if (above.length > 1)
@@ -81,6 +126,7 @@ export function stackPlan({ pulls, trunk, truncated = false, pr, changes }) {
   }
   const bottom = chain[0];
   const next = trunk && bottom.base === trunk ? bottom : null;
+  if (next?.draft) notes.push("#" + next.number + " is a draft");
   return {
     trunk,
     stack: chain.map(row),
