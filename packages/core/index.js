@@ -385,10 +385,10 @@ export function delivery(options, overrides = {}) {
     return ghCreatesIn(text) || ghCreatesIn(unquote(text));
   }
   function ghCreatesIn(text) {
-    for (const args of invocations(text, "gh")) {
+    for (const [args, line] of invocations(text, "gh")) {
       if (/^(?:\S+\s+)*?pr\s+(?:\S+\s+)*?(?:create|new)\b/i.test(args))
         return true;
-      if (apiCreates(args, "pulls", "createPullRequest")) return true;
+      if (apiCreates(args, line, "pulls", "createPullRequest")) return true;
     }
     return false;
   }
@@ -396,22 +396,28 @@ export function delivery(options, overrides = {}) {
   // merge_requests collection or running the mergeRequestCreate mutation.
   // Its target can't be checked, so such calls are refused outright.
   function glabApiCreates(text) {
-    return [...invocations(text, "glab")].some((args) =>
-      apiCreates(args, "merge_requests", "mergeRequestCreate"),
+    return [...invocations(text, "glab")].some(([args, line]) =>
+      apiCreates(args, line, "merge_requests", "mergeRequestCreate"),
     );
   }
-  // The argument text of every call of `tool` in each shell segment.
+  // Every call of `tool`: its arguments up to the next shell separator, and
+  // the rest of its line. Separators inside quotes (a GraphQL `mutation($x)`
+  // or a field value such as "fix (x)") would end the first early, so api
+  // calls are checked against the whole line.
   function* invocations(text, tool) {
     const call = new RegExp(
-      "(?:^|[^\\w.-])" + tool + "(?:\\.exe)?\\s+([^;&|()\\n]*)",
+      "(?:^|[^\\w.-])" + tool + "(?:\\.exe)?\\s+([^;&|()\\n]*)([^\\n]*)",
       "gi",
     );
-    for (const [, args] of text.matchAll(call)) yield args;
+    for (const [, args, rest] of text.matchAll(call)) yield [args, args + rest];
   }
   // `<tool> api` creating an entry in `collection`: gh and glab both send GET
   // unless a method is given or fields are passed, so reads stay allowed.
-  function apiCreates(args, collection, mutation) {
+  // This reads the whole line, so a write elsewhere on the same line can
+  // block a read of the collection; that errs toward refusing.
+  function apiCreates(args, line, collection, mutation) {
     if (!/^(?:\S+\s+)*?api\s/i.test(args)) return false;
+    args = line;
     if (args.includes(mutation)) return true;
     const method = /(?:^|\s)(?:-X\s*|--method[=\s]+)(\w+)/i.exec(args)?.[1];
     const writes = method
@@ -419,7 +425,7 @@ export function delivery(options, overrides = {}) {
       : /(?:^|\s)(?:-[fF]|--field|--raw-field|--input)(?:[\s=]|$)/.test(args);
     return (
       writes &&
-      new RegExp("/" + collection + "/?(?:$|[\\s?\"'])", "i").test(args)
+      new RegExp("/" + collection + "/?(?:$|[\\s?\"';&|)])", "i").test(args)
     );
   }
   function joinLines(command) {

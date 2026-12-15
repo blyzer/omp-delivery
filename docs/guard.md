@@ -12,7 +12,7 @@ Both forges read Bash commands the same way:
 - **Anywhere in a segment:** `gh` or `glab` is matched anywhere in a segment, so calls through `env`, `command`, `sudo`, backticks or `bash -c` are seen.
 - **Continued lines:** a backslash at the end of a line is joined with the next line first.
 - **Quoted names:** a command name written with quotes or backslashes, such as `"gh"` or `g\h`, runs the same program, so it is treated as the bare name.
-- **API reads:** `gh api` and `glab api` send GET unless a method is given (`-X`, `--method`) or fields are passed (`-f`, `-F`, `--field`, `--raw-field`, `--input`). Only those writing calls count as creating a request.
+- **API reads:** `gh api` and `glab api` send GET unless a method is given (`-X`, `--method`) or fields are passed (`-f`, `-F`, `--field`, `--raw-field`, `--input`). Only those writing calls count as creating a request. An `api` call is read to the end of its line, because a quoted value such as a GraphQL `mutation($x: ID!)` or a title with `;` or `(` in it would otherwise hide what follows. A write later on the same line can therefore block an `api` read of the collection; put such calls on separate lines.
 
 ## GitHub
 

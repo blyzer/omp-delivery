@@ -94,6 +94,11 @@ test("protect only the pinned fork, including when gh prefers upstream", async (
     "'gh' pr create",
     "g\\h pr create",
     "gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'",
+    // Separators inside quoted values must not end the call early.
+    "gh api graphql -f query='mutation($r:ID!){createPullRequest(input:{repositoryId:$r}){pullRequest{url}}}'",
+    'gh api -f title="fix (x)" -f head=a -f base=main repos/parent/r/pulls',
+    'gh api -f body="a;b" repos/parent/r/pulls',
+    "gh api -f x=1 repos/parent/r/pulls;echo",
   ])
     assert.ok((await bash(command))?.block, command);
   for (const command of [
@@ -156,6 +161,8 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     "glab api -X POST projects/123/merge_requests --input mr.json",
     "glab api graphql -f query='mutation { mergeRequestCreate(input: {}) { errors } }'",
     "'glab' api --method=POST projects/1/merge_requests",
+    "glab api graphql -f query='mutation($p:ID!){mergeRequestCreate(input:{projectPath:$p}){errors}}'",
+    'glab api -f title="fix (x)" -f source_branch=a projects/1/merge_requests',
     // Wrappers and substitutions are still seen.
     `"glab" mr create -R ${pinned}`,
     "gl\\ab mr create -R https://gitlab.com/parent/r",
