@@ -29,7 +29,7 @@ Each provider can supply individual operations. Choose either a whole-adapter ov
 
 ## Git and JJ
 
-Explicit Git and JJ operations take precedence in SDK then MCP order. Unspecified operations use OMP bindings when available. Supply SDK methods or mapped MCP tools for missing operations. Under Node, root returns the absolute checkout path, head the full commit ID and tree the full tree ID for the supplied revision without replacement objects. Status and diff are display reads.
+Explicit Git and JJ operations take precedence in SDK then MCP order. Unspecified operations use OMP bindings when available. Supply SDK methods or mapped MCP tools for missing operations. Under Node, root returns the absolute checkout path, head the full commit ID and tree the full tree ID for the supplied revision without replacement objects. Status and diff are display reads. OMP bindings follow `git replace` objects for them (status on 19.2.1 and later, diff from 19.6), so they can describe a replacement commit; the tree read and strictStatus never do.
 
 - strictStatus must independently resolve HEAD, include untracked files and dirty submodules, and return { revision, clean } with a boolean clean flag. A changed revision blocks verification.
 - origin must enumerate all effective fetch and push destinations, reject ambiguity and return { fetch, push } URL strings. Delivery validates agreement and compares the result with the pinned destination before contacting a forge.
