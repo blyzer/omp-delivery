@@ -564,6 +564,15 @@ test("the stack check blocks PRs that do not target trunk", async (t) => {
     ).blockers,
     [],
   );
+  assert.deepEqual(
+    (
+      await result(app({ trunk: "refs/heads/main" }), {
+        base: "main",
+        trunk: "dev",
+      })
+    ).blockers,
+    [],
+  );
   for (const trunk of ["", "  ", 3])
     assert.throws(() => app({ trunk }), /trunk/);
 });

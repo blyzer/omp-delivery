@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { check, positive } from "omp-delivery-contracts";
+import { branch, check, positive } from "omp-delivery-contracts";
 import { run } from "./io.js";
 const digest = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -67,7 +67,7 @@ export async function evidence(action, c, ctx, snapshot, pull, checkRunner) {
       // there does not deliver it. The configured trunk wins over the one
       // the forge reports.
       if (extra.includes("stack")) {
-        const trunk = c.trunk ?? pull.trunk;
+        const trunk = branch(c.trunk) ?? pull.trunk;
         if (!pull.base || !trunk) blockers.push("stack-unknown");
         else if (pull.base !== trunk) blockers.push("stacked");
       }
