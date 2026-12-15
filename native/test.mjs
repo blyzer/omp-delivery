@@ -387,8 +387,22 @@ try {
       shallow.map((row) => row.summary),
       rows.slice(0, 2).map((row) => row.summary),
     );
-    for (const depth of [1001, 0, -1, 1.5, 2 ** 32 + 3, NaN])
-      await assert.rejects(jj.stack({ cwd, depth }), /1 to 1000/);
+    for (const depth of [
+      1001,
+      0,
+      -1,
+      1.5,
+      2 ** 32 + 3,
+      NaN,
+      Infinity,
+      -Infinity,
+    ])
+      await assert.rejects(
+        jj.stack({ cwd, depth }),
+        /Stack depth must be an integer from 1 to 1000/,
+      );
+    // The upper bound itself is accepted.
+    assert.ok((await jj.stack({ cwd, depth: 1000 })).length >= 1);
     // The root commit is always trunk, even with no trunk bookmark.
     assert.equal(rows.at(-1).revision, "0".repeat(40));
     assert.equal(rows.at(-1).trunk, true);

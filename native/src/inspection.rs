@@ -156,7 +156,9 @@ pub async fn jj_stack(cwd: String, depth: Option<f64>) -> napi::Result<Vec<Stack
     // wrap 2**32 + 3 into range.
     let depth = depth.unwrap_or(20.0);
     if depth.fract() != 0.0 || !(1.0..=1000.0).contains(&depth) {
-        return Err(napi::Error::from_reason("Stack depth must be 1 to 1000"));
+        return Err(napi::Error::from_reason(
+            "Stack depth must be an integer from 1 to 1000",
+        ));
     }
     let depth = depth as u64;
     blocking(move || {
