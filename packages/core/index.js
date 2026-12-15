@@ -300,7 +300,9 @@ export function delivery(options, overrides = {}) {
           ? "execute"
           : name === "claim" ||
               (c.vcs === "jj" &&
-                ["snapshot", "status", "diff", "freshness"].includes(name))
+                ["snapshot", "status", "diff", "freshness", "version"].includes(
+                  name,
+                ))
             ? "write"
             : "read",
     inputSchema: cursored(name)

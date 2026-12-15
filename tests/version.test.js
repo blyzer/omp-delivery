@@ -448,3 +448,12 @@ test("JJ version honours CLI switches and providers", async (t) => {
     jj: { version: "disabled" },
   });
 });
+
+test("the JJ version read is a write-risk tool, Git's is read", async () => {
+  const { delivery } = await import("omp-delivery-core");
+  const risk = (vcs) =>
+    delivery({ vcs, actions: ["version"] }).descriptors.find(
+      (d) => d.name === "version",
+    ).risk;
+  assert.deepEqual([risk("jj"), risk("git")], ["write", "read"]);
+});
