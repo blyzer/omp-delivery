@@ -12,8 +12,8 @@ export function releaseProblems(root, { tags, requireTag = false } = {}) {
   const read = (file) => JSON.parse(readFileSync(file, "utf8"));
   const version = read(join(root, "package.json")).version;
   const problems = [];
-  if (!/^\d+\.\d+\.\d+$/.test(String(version)))
-    problems.push(`Root version ${version} is not x.y.z`);
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(String(version)))
+    problems.push(`Root version ${version} is not x.y.z or x.y.z-prerelease`);
   const packages = readdirSync(join(root, "packages"))
     .map((dir) => join(root, "packages", dir, "package.json"))
     .filter((file) => existsSync(file))

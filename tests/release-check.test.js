@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { releaseProblems } from "../scripts/release-check.js";
 
 function workspace(root, packages) {
@@ -59,11 +60,26 @@ test("version drift and loose internal pins are reported", () => {
   ]);
 });
 
-test("the repository itself is consistent", () => {
+test("prerelease versions are accepted", () => {
+  const dir = workspace(
+    { version: "1.2.0-rc.1" },
+    { a: { name: "a", version: "1.2.0-rc.1" } },
+  );
+  assert.deepEqual(
+    releaseProblems(dir, { tags: ["v1.2.0-rc.1"], requireTag: true }),
+    [],
+  );
   assert.deepEqual(
     releaseProblems(
-      new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"),
+      workspace({ version: "1.2" }, { a: { name: "a", version: "1.2" } }),
     ),
+    ["Root version 1.2 is not x.y.z or x.y.z-prerelease"],
+  );
+});
+
+test("the repository itself is consistent", () => {
+  assert.deepEqual(
+    releaseProblems(fileURLToPath(new URL("..", import.meta.url))),
     [],
   );
 });

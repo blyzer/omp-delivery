@@ -15,10 +15,11 @@
  */
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { releaseProblems } from "./release-check.js";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const REGISTRY = "https://registry.npmjs.org/";
 
 /** Leaf packages after contracts → core. */
@@ -76,11 +77,14 @@ if (!dryRun && !token) {
   );
 }
 
-const tags = spawnSync("git", ["tag", "--points-at", "HEAD"], {
+const tagRead = spawnSync("git", ["tag", "--points-at", "HEAD"], {
   cwd: ROOT,
   encoding: "utf8",
-})
-  .stdout?.split("\n")
+});
+if (!dryRun && (tagRead.error || tagRead.status !== 0))
+  fail(`Cannot read tags at HEAD: ${tagRead.error?.message ?? tagRead.stderr}`);
+const tags = tagRead.stdout
+  ?.split("\n")
   .map((tag) => tag.trim())
   .filter(Boolean);
 const problems = releaseProblems(ROOT, { tags, requireTag: !dryRun });
