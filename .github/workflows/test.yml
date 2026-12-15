@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:
+  # Only PR runs share a group: a pending run in a group is replaced by the next one,
+  # so pushes to main each get their own group and are never dropped.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 env:
