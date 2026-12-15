@@ -115,6 +115,10 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     // Expansions cannot be checked.
     "glab mr create -R $REPO",
     'glab mr create -R "$(echo fork/r)"',
+    // The target can be replaced or restored without -R.
+    `glab mr create -R ${pinned} --target-project parent/r`,
+    `glab mr create -R ${pinned} --target-project=123`,
+    `glab mr create -R ${pinned} --recover`,
     // Wrappers and substitutions are still seen.
     "env GITLAB_TOKEN=x glab mr create",
     "command glab mr create",
@@ -131,6 +135,8 @@ test("protect GitLab merge requests to the pinned project only", async (t) => {
     `glab -R ${pinned} mr new`,
     `GITLAB_HOST=evil.example glab mr create -R ${pinned}`,
     `glab mr create --fill \\\n  -R ${pinned}`,
+    // --head only picks the source project; the target stays -R.
+    `glab mr create -R ${pinned} --head https://gitlab.com/other/r`,
     "glab mr list",
     "gh pr create --fill",
     "echo glab",

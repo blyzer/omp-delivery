@@ -338,8 +338,15 @@ export function delivery(options, overrides = {}) {
   // clustered short flags such as -yR, so every token that could set the
   // repository is counted, and only a lone -R VALUE, --repo VALUE or
   // --repo=VALUE is accepted.
+  // glab mr create takes its target from -R unless --target-project names
+  // another one, or --recover restores the projects saved by an earlier
+  // run. Neither can be checked against the pin, so both are refused.
   function glabRepo(segment) {
     const tokens = segment.trim().split(/\s+/);
+    if (
+      tokens.some((token) => /^--(?:target-project|recover)(?:=|$)/.test(token))
+    )
+      return null;
     const flags = tokens
       .map((token, i) => [token, i])
       .filter(
