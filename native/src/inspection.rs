@@ -151,11 +151,14 @@ pub struct StackRow {
 }
 
 #[napi]
-pub async fn jj_stack(cwd: String, depth: Option<u32>) -> napi::Result<Vec<StackRow>> {
-    let depth = u64::from(depth.unwrap_or(20));
-    if !(1..=1000).contains(&depth) {
+pub async fn jj_stack(cwd: String, depth: Option<f64>) -> napi::Result<Vec<StackRow>> {
+    // Take a JS number as is: napi's u32 conversion would truncate 1.5 and
+    // wrap 2**32 + 3 into range.
+    let depth = depth.unwrap_or(20.0);
+    if depth.fract() != 0.0 || !(1.0..=1000.0).contains(&depth) {
         return Err(napi::Error::from_reason("Stack depth must be 1 to 1000"));
     }
+    let depth = depth as u64;
     blocking(move || {
         tokio::runtime::Handle::current().block_on(async move {
             let ws = load(&cwd)?;
