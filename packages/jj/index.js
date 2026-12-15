@@ -9,7 +9,19 @@ import { check } from "omp-delivery-contracts";
 export { fromMcp } from "./provider.js";
 import { isAbsolute } from "node:path";
 const jj = (ctx, ...args) =>
-  run("jj", ["--no-pager", "--color", "never", ...args], ctx);
+  run(
+    "jj",
+    // Templates are parsed line by line, so jj must not wrap them.
+    [
+      "--no-pager",
+      "--color",
+      "never",
+      "--config",
+      "ui.log-word-wrap=false",
+      ...args,
+    ],
+    ctx,
+  );
 function resolver(options, ctx) {
   const { sdk, mcp, cliFallback, jjCli } = options;
   const reader = vcsResolver(

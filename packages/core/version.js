@@ -192,6 +192,16 @@ const commitId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 // colocated exports tags there only on `jj git export`, and fetched tags sit
 // under refs/jj/remote-tags/. `jj` must already pass --no-pager and
 // --color never.
+// Git's %s: the first paragraph of the message, its lines joined by spaces.
+function subject(description) {
+  const lines = description.split("\n");
+  while (lines.length && !lines[0].trim()) lines.shift();
+  const end = lines.findIndex((line) => !line.trim());
+  return (end < 0 ? lines : lines.slice(0, end))
+    .map((line) => line.trim())
+    .join(" ");
+}
+
 export async function readJjVersion(jj, ctx, options = {}) {
   const prefix = options.tagPrefix ?? "v";
   // Snapshot the working copy once, then read every revision at that one
@@ -268,21 +278,25 @@ export async function readJjVersion(jj, ctx, options = {}) {
     " ~ merges() ~ root()";
   const log = (revset, template) =>
     end ? read("--limit", String(LIMIT + 1), "-r", revset, "-T", template) : "";
-  const entries = (
-    await log(range, 'commit_id ++ " " ++ description.first_line() ++ "\\n"')
+  // One line per commit: its id and its whole description as JSON, so the
+  // subject and breaking-change footers are read exactly as Git reads them.
+  const entries = [];
+  const breaking = new Set();
+  for (const line of (
+    await log(range, 'commit_id ++ " " ++ description.escape_json() ++ "\\n"')
   )
     .split("\n")
-    .filter(Boolean);
-  const breaking = new Set(
-    (
-      await log(
-        "(" + range + ') & description(regex:"(?m)^BREAKING[ -]CHANGE: ")',
-        'commit_id ++ "\\n"',
-      )
-    )
-      .split("\n")
-      .filter(Boolean),
-  );
+    .filter(Boolean)) {
+    const space = line.indexOf(" ");
+    const hash = line.slice(0, space);
+    const description = JSON.parse(line.slice(space + 1));
+    check(
+      commitId.test(hash) && typeof description === "string",
+      "Invalid JJ commit",
+    );
+    entries.push(hash + " " + subject(description));
+    if (/^BREAKING[ -]CHANGE: /m.test(description)) breaking.add(hash);
+  }
   const root = await jj(ctx, "--ignore-working-copy", "root");
   return summarize(root, latest, entries, breaking, options);
 }

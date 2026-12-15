@@ -34,7 +34,7 @@ The JJ adapter reads JJ's own view through the `jj` CLI, so it works whether or 
 
 - **Tags** are JJ's local tags (`jj tag list`): those set with `jj tag set`, fetched by `jj git fetch` or `jj git clone`, or imported from a colocated Git repository. Conflicted tags are ignored. The backing Git repository is not read directly: without colocation JJ writes tags there only on `jj git export`, and fetched tags sit under `refs/jj/remote-tags/`.
 - **The end of the range** is the working-copy commit `@` when it holds changes, described or not, since in JJ it is part of the history like any other commit. When `@` is empty, as `jj new` and `jj commit` leave it, the range ends at its parent `@-`, as Git's ends at `HEAD`; a change described before anything is written (`jj describe -m "feat: x"` on an empty `@`) is therefore not counted yet. An empty merge stays the end, so both parents' histories count. With only the root commit, `bump` is `initial` with no commits.
-- The read snapshots the working copy once, like other JJ reads, and then reads every revision at that one operation. Commit subjects are the first line of each description.
+- The read snapshots the working copy once, like other JJ reads, and then reads every revision at that one operation. Commit subjects are read as Git reads them: the first paragraph of each description, its lines joined by spaces. Breaking-change footers are found in the whole description, as with Git.
 - `changelog.path` is in the workspace root (`jj root`).
 
 ## Result

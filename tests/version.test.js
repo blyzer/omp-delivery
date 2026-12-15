@@ -361,6 +361,39 @@ test(
   },
 );
 test(
+  "JJ version ignores word wrapping and reads subjects as Git does",
+  { skip: !jjFound },
+  async (t) => {
+    const { parent, cwd, jj, commit } = jjScratch(t, false);
+    // jj wraps template output at 80 columns when this is set.
+    const config = join(parent, "config.toml");
+    writeFileSync(config, "[ui]\nlog-word-wrap = true\n");
+    const previous = process.env.JJ_CONFIG;
+    process.env.JJ_CONFIG = config;
+    t.after(() => {
+      if (previous === undefined) delete process.env.JJ_CONFIG;
+      else process.env.JJ_CONFIG = previous;
+    });
+    commit("fix: a");
+    jj("tag", "set", "v1.0.0", "-r", "@-");
+    // A subject over two lines: Git reads "feat(very-long-scope): add a thing".
+    commit("feat(very-long-scope):\nadd a thing\n\nbody " + "x".repeat(120));
+    commit("chore: c\n\nsee below\nBREAKING CHANGE: removed d");
+    const result = await delivery({ vcs: "jj", actions: ["version"] }).invoke(
+      "version",
+      {},
+      { cwd },
+    );
+    assert.deepEqual(summary(result), ["v1.0.0", "2.0.0", "major", 2]);
+    assert.deepEqual(result.commits, {
+      total: 2,
+      breaking: 1,
+      features: 1,
+      fixes: 0,
+    });
+  },
+);
+test(
   "version reads tags fetched into a JJ clone and colocated checkouts",
   { skip: !jjFound },
   async (t) => {
