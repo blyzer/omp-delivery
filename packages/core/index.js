@@ -10,6 +10,8 @@ import {
   positive,
   cursor,
   cursorPattern,
+  maxStackDepth,
+  stackDepth,
 } from "omp-delivery-contracts";
 export { vcsResolver } from "./discovery.js";
 import { validateRoutes, verificationRoute } from "./routing.js";
@@ -69,6 +71,13 @@ const cursorPR = {
 const stackPlanSchema = {
   type: "object",
   properties: { pr: { type: "integer", minimum: 1 } },
+  additionalProperties: false,
+};
+const stackSchema = {
+  type: "object",
+  properties: {
+    depth: { type: "integer", minimum: 1, maximum: maxStackDepth },
+  },
   additionalProperties: false,
 };
 const evidenceActions = ["claim", "verify", "freshness", "readiness"];
@@ -323,7 +332,9 @@ export function delivery(options, overrides = {}) {
           ? prSchema
           : name === "stackPlan"
             ? stackPlanSchema
-            : empty,
+            : c.vcs === "jj" && name === "stack"
+              ? stackSchema
+              : empty,
   }));
   // Merge order for the stack holding `pr`, or for the JJ working copy's
   // stack when no pr is given.
@@ -382,6 +393,13 @@ export function delivery(options, overrides = {}) {
       check(cursored(name), "Cursor is only accepted by Bitbucket activity");
       check(args.page === undefined, "Pass either page or cursor, not both");
       cursor(args.cursor);
+    }
+    if (args.depth !== undefined) {
+      check(
+        c.vcs === "jj" && name === "stack",
+        "Depth is only accepted by the JJ stack action",
+      );
+      stackDepth(args.depth);
     }
     if (name === "target") return target(ctx);
     if (name === "stackPlan") return plan(args, ctx);

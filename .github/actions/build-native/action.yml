@@ -21,7 +21,7 @@ runs:
   using: composite
   steps:
     - id: dependencies
-      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: delivery-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.toolchain }}-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml') }}
         path: ${{ inputs.cache-paths }}
@@ -31,7 +31,7 @@ runs:
       run: |
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
         node native/build.mjs
-    - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.save-cache == 'true' && steps.dependencies.outputs.cache-hit != 'true'
       with:
         key: ${{ steps.dependencies.outputs.cache-primary-key }}

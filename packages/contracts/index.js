@@ -5,6 +5,15 @@ export function positive(x) {
   check(Number.isSafeInteger(x) && x > 0, "Expected a positive integer");
   return x;
 }
+// How many generations a JJ stack read covers, counting the working copy.
+export const maxStackDepth = 1000;
+export function stackDepth(x) {
+  check(
+    Number.isSafeInteger(x) && x >= 1 && x <= maxStackDepth,
+    "Stack depth must be an integer from 1 to " + maxStackDepth,
+  );
+  return x;
+}
 // An opaque pagination token: 1 to 512 visible ASCII characters. Callers
 // percent-encode it into a single query value, so it cannot add parameters.
 export const cursorPattern = "^[\\x21-\\x7E]{1,512}$";
