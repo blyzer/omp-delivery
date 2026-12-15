@@ -27,7 +27,7 @@ const hosts = {
 };
 const vcsActions = ["snapshot", "status", "diff", "origin"];
 const special = {
-  git: [],
+  git: ["version"],
   jj: ["bookmarks", "workspaces", "operations", "stack"],
   github: ["reviews", "rules", "releases"],
   gitlab: ["discussions", "approvals", "pipelines"],
@@ -133,6 +133,23 @@ export function delivery(options, overrides = {}) {
   check(
     c.trunk === undefined || (typeof c.trunk === "string" && c.trunk.trim()),
     "trunk must name a branch",
+  );
+  const v = c.versioning;
+  check(
+    v === undefined ||
+      (v !== null &&
+        typeof v === "object" &&
+        Object.getPrototypeOf(v) === Object.prototype &&
+        Object.keys(v).every((k) =>
+          ["tagPrefix", "initialVersion"].includes(k),
+        ) &&
+        (v.tagPrefix === undefined || typeof v.tagPrefix === "string") &&
+        (v.initialVersion === undefined ||
+          (typeof v.initialVersion === "string" &&
+            /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(
+              v.initialVersion,
+            )))),
+    "versioning may set tagPrefix and an x.y.z initialVersion",
   );
   validateRoutes(c.routes, overrides, special);
   check(["git", "jj"].includes(c.vcs), "Choose git or jj");

@@ -7,11 +7,21 @@ export { remotes };
 import { vcsResolver } from "./discovery.js";
 import { bindMcp } from "./providers.js";
 import { isAbsolute } from "node:path";
+import { readVersion } from "./version.js";
 export function fromMcp(client, tools) {
   return bindMcp(
     client,
     tools,
-    ["root", "head", "tree", "strictStatus", "status", "diff", "origin"],
+    [
+      "root",
+      "head",
+      "tree",
+      "strictStatus",
+      "status",
+      "diff",
+      "origin",
+      "version",
+    ],
     "Git",
   );
 }
@@ -75,6 +85,7 @@ function resolver(options, ctx) {
         cli: () => git(ctx, "diff", "--no-ext-diff", "HEAD", "--"),
       },
       origin: { cli: () => remotes(ctx) },
+      version: { cli: () => readVersion(git, ctx, options.versioning) },
     },
     async () => {
       const repo = await nativeRepo(ctx.cwd, "git");
@@ -136,5 +147,6 @@ export function create(options = {}) {
     status: (_, ctx) => resolver(options, ctx).read("status"),
     diff: (_, ctx) => resolver(options, ctx).read("diff"),
     origin: (_, ctx) => resolver(options, ctx).read("origin"),
+    version: (_, ctx) => resolver(options, ctx).read("version"),
   };
 }
