@@ -848,3 +848,21 @@ test("the stack check blocks PRs that do not target trunk", async (t) => {
   for (const trunk of ["", "  ", 3])
     assert.throws(() => app({ trunk }), /trunk/);
 });
+
+test("only the JJ stack action takes a depth", async (t) => {
+  const { cwd } = repo(t);
+  const base = { root: cwd, forge: "github", repo: "fork/project" };
+  const jjApp = delivery({ ...base, vcs: "jj", actions: ["stack", "status"] });
+  const schema = (app, name) =>
+    app.descriptors.find((d) => d.name === name).inputSchema;
+  assert.equal(schema(jjApp, "stack").properties.depth.maximum, 1000);
+  assert.deepEqual(schema(jjApp, "status").properties, {});
+  await assert.rejects(
+    jjApp.invoke("status", { depth: 5 }, { cwd }),
+    /Depth is only accepted by the JJ stack action/,
+  );
+  await assert.rejects(
+    jjApp.invoke("stack", { depth: 0 }, { cwd }),
+    /Stack depth must be an integer/,
+  );
+});

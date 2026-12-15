@@ -35,4 +35,6 @@ SDK methods receive an object with cwd and optional signal. MCP receives the sam
 - `add` also receives name, path, revision (@) and colocate (false). Create the workspace at path. `forget` receives name and runs from the original root. Retain files. Both must return true on success and belong to one provider. Call the returned lease’s release method in a finally block.
 - `origin` returns fetch and push URL strings after rejecting ambiguous destinations. Delivery checks that both identify the same repository.
 - `status` and `diff` return provider-specific display data.
+- `version` returns the same result as the CLI route; see [versioning](versioning.md).
+- `stack` takes an optional `depth`, the number of generations to read counting the working copy (default 20, 1 to 1000), with both the native provider and the CLI. A merge counts as one generation, so a read can return more rows than `depth`.
 - `bookmarks`, `workspaces`, `operations` and `stack` return [structured arrays with the native provider](../native/README.md#jj-inspection) and display text with the CLI adapter. Callers that switch providers should check `Array.isArray(result)` before using record fields. Native inspection rejects a stale checkout or divergent operation heads.

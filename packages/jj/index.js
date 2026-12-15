@@ -1,9 +1,27 @@
-import { vcsResolver, run, nativeRepo, remotes } from "omp-delivery-core";
-import { check } from "omp-delivery-contracts";
+import {
+  vcsResolver,
+  run,
+  nativeRepo,
+  remotes,
+  readJjVersion,
+} from "omp-delivery-core";
+import { check, stackDepth } from "omp-delivery-contracts";
 export { fromMcp } from "./provider.js";
 import { isAbsolute } from "node:path";
 const jj = (ctx, ...args) =>
-  run("jj", ["--no-pager", "--color", "never", ...args], ctx);
+  run(
+    "jj",
+    // Templates are parsed line by line, so jj must not wrap them.
+    [
+      "--no-pager",
+      "--color",
+      "never",
+      "--config",
+      "ui.log-word-wrap=false",
+      ...args,
+    ],
+    ctx,
+  );
 function resolver(options, ctx) {
   const { sdk, mcp, cliFallback, jjCli } = options;
   const reader = vcsResolver(
@@ -63,18 +81,19 @@ function resolver(options, ctx) {
         cli: () => jj(ctx, "op", "log", "--limit", "15", "--no-graph"),
       },
       stack: {
-        cli: () =>
+        cli: ({ depth = 20 } = {}) =>
           jj(
             ctx,
             "log",
             "--no-graph",
             "-r",
-            "ancestors(@, 20)",
+            "ancestors(@, " + stackDepth(depth) + ")",
             "-T",
             "builtin_log_oneline",
           ),
       },
       origin: { cli: async () => remotes(ctx, await jj(ctx, "git", "root")) },
+      version: { cli: () => readJjVersion(jj, ctx, options.versioning) },
     },
     () => nativeRepo(ctx.cwd, "jj"),
   );
@@ -113,8 +132,13 @@ export function create(options = {}) {
     bookmarks: action("bookmarks"),
     workspaces: action("workspaces"),
     operations: action("operations"),
-    stack: action("stack"),
+    stack: async (args = {}, ctx) =>
+      resolver(options, ctx).read(
+        "stack",
+        args.depth === undefined ? {} : { depth: stackDepth(args.depth) },
+      ),
     origin: action("origin"),
+    version: action("version"),
   };
 }
 // Acquired by trusted host code. The cleanup closure belongs to the creator

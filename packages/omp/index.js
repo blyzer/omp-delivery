@@ -6,9 +6,25 @@ export function register(omp, config, overrides) {
     const T = omp.typebox.Type;
     const parameters = T.Object(
       {
-        ...(d.inputSchema.required ? { pr: T.Integer({ minimum: 1 }) } : {}),
+        ...(d.inputSchema.properties.pr
+          ? {
+              pr: d.inputSchema.required
+                ? T.Integer({ minimum: 1 })
+                : T.Optional(T.Integer({ minimum: 1 })),
+            }
+          : {}),
         ...(d.inputSchema.properties.page
           ? { page: T.Optional(T.Integer({ minimum: 1 })) }
+          : {}),
+        ...(d.inputSchema.properties.depth
+          ? {
+              depth: T.Optional(
+                T.Integer({
+                  minimum: 1,
+                  maximum: d.inputSchema.properties.depth.maximum,
+                }),
+              ),
+            }
           : {}),
         ...(d.inputSchema.properties.cursor
           ? {

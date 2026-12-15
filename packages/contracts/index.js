@@ -5,6 +5,15 @@ export function positive(x) {
   check(Number.isSafeInteger(x) && x > 0, "Expected a positive integer");
   return x;
 }
+// How many generations a JJ stack read covers, counting the working copy.
+export const maxStackDepth = 1000;
+export function stackDepth(x) {
+  check(
+    Number.isSafeInteger(x) && x >= 1 && x <= maxStackDepth,
+    "Stack depth must be an integer from 1 to " + maxStackDepth,
+  );
+  return x;
+}
 // An opaque pagination token: 1 to 512 visible ASCII characters. Callers
 // percent-encode it into a single query value, so it cannot add parameters.
 export const cursorPattern = "^[\\x21-\\x7E]{1,512}$";
@@ -78,6 +87,15 @@ export const empty = {
   properties: {},
   additionalProperties: false,
 };
+// One page of open pull requests, normalized for stack planning. `limit` is
+// the page size asked for; a full page may mean more exist (`truncated`).
+export function openPulls(items, limit, map, more) {
+  check(Array.isArray(items), "Expected a list of pull requests");
+  return {
+    pulls: items.map(map).filter((p) => Number.isSafeInteger(p.number)),
+    truncated: more ?? items.length >= limit,
+  };
+}
 export const prSchema = {
   type: "object",
   properties: { pr: { type: "integer", minimum: 1 } },

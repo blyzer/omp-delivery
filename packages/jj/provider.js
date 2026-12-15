@@ -15,6 +15,7 @@ export function fromMcp(client, tools) {
       "status",
       "diff",
       "origin",
+      "version",
     ],
     "JJ",
   );

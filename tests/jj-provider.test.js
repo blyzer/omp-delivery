@@ -99,3 +99,13 @@ test("a failed add is never replayed", async () => {
     rmSync(parent, { recursive: true, force: true });
   }
 });
+test("stack depth reaches the provider and is bounded", async () => {
+  const seen = [];
+  const sdk = { stack: ({ depth }) => (seen.push(depth), []) };
+  const adapter = create({ sdk, jjCli: false });
+  await adapter.stack({}, ctx);
+  await adapter.stack({ depth: 200 }, ctx);
+  assert.deepEqual(seen, [undefined, 200]);
+  for (const depth of [0, 1001, 2.5, "20"])
+    await assert.rejects(adapter.stack({ depth }, ctx), /Stack depth/);
+});
