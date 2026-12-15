@@ -141,8 +141,13 @@ pub struct StackRow {
     // Local bookmarks pointing at this commit.
     pub bookmarks: Vec<String>,
     // Reachable from a bookmark on a real remote (not the colocated "git"
-    // pseudo-remote): already pushed, so not part of the local stack.
+    // pseudo-remote): already pushed. A pushed PR branch is still part of
+    // the stack, so use `trunk` to find the stack, not this.
     pub remote: bool,
+    // Already in trunk: reachable from main, master or trunk on the origin
+    // or upstream remote, as jj's default trunk() alias reads it. The root
+    // commit always is. Rows with trunk false are the stack.
+    pub trunk: bool,
 }
 
 #[napi]
@@ -164,16 +169,33 @@ pub async fn jj_stack(cwd: String) -> napi::Result<Vec<StackRow>> {
                 .filter(|(symbol, _)| symbol.remote != REMOTE_NAME_FOR_LOCAL_GIT_REPO)
                 .flat_map(|(_, remote)| remote.target.present_adds().cloned())
                 .collect();
-            let on_remote: std::collections::HashSet<_> =
-                ResolvedRevsetExpression::commits(pushed)
+            let trunk_heads: Vec<_> = view
+                .all_remote_bookmarks()
+                .filter(|(symbol, _)| {
+                    ["origin", "upstream"].contains(&symbol.remote.as_str())
+                        && ["main", "master", "trunk"].contains(&symbol.name.as_str())
+                })
+                .flat_map(|(_, remote)| remote.target.present_adds().cloned())
+                .collect();
+            // Ancestors of `heads` inside the window, as a set.
+            let within = |heads: Vec<_>| {
+                let expression = ResolvedRevsetExpression::commits(heads)
                     .ancestors()
-                    .intersection(&window)
-                    .evaluate(repo.as_ref())?
-                    .stream()
-                    .try_collect::<Vec<_>>()
-                    .await?
-                    .into_iter()
-                    .collect();
+                    .intersection(&window);
+                let repo = repo.clone();
+                async move {
+                    anyhow::Ok(
+                        expression
+                            .evaluate(repo.as_ref())?
+                            .stream()
+                            .try_collect::<std::collections::HashSet<_>>()
+                            .await?,
+                    )
+                }
+            };
+            let on_remote = within(pushed).await?;
+            let in_trunk = within(trunk_heads).await?;
+            let root = repo.store().root_commit_id().clone();
             let mut ids = revset.stream();
             let mut rows = Vec::new();
             while let Some(id) = ids.try_next().await? {
@@ -194,6 +216,7 @@ pub async fn jj_stack(cwd: String) -> napi::Result<Vec<StackRow>> {
                         .map(|(name, _)| name.as_str().to_owned())
                         .collect(),
                     remote: on_remote.contains(&id),
+                    trunk: id == root || in_trunk.contains(&id),
                 });
             }
             Ok(rows)
