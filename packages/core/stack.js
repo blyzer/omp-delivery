@@ -12,7 +12,14 @@ const row = (p) => ({
 });
 
 export function stackPlan({ pulls, trunk, truncated = false, pr, changes }) {
-  const own = pulls.filter((p) => p.sameRepo && p.base && p.head);
+  // One entry per number, in case a forge lists a pull request twice.
+  const own = [
+    ...new Map(
+      pulls
+        .filter((p) => p.sameRepo && p.base && p.head)
+        .map((p) => [p.number, p]),
+    ).values(),
+  ];
   const notes = [];
   if (truncated)
     notes.push("Only the first page of open pull requests was read");
@@ -55,8 +62,6 @@ export function stackPlan({ pulls, trunk, truncated = false, pr, changes }) {
         ? ", or is past the first page of open pull requests that was read"
         : ""),
   );
-  if (start.base === start.head)
-    notes.push("#" + start.number + " has the same base and head branch");
   const chain = [start];
   for (let cur = start; trunk && cur.base !== trunk; ) {
     const all = heads(cur.base);
@@ -66,7 +71,13 @@ export function stackPlan({ pulls, trunk, truncated = false, pr, changes }) {
         below.length
           ? "More than one open pull request has head " + cur.base
           : all.length
-            ? "Branch " + cur.base + " under #" + cur.number + " forms a cycle"
+            ? cur.base === cur.head
+              ? "#" + cur.number + " has the same base and head branch"
+              : "Branch " +
+                cur.base +
+                " under #" +
+                cur.number +
+                " forms a cycle"
             : "Branch " +
               cur.base +
               " under #" +
@@ -132,9 +143,14 @@ export function stackPlan({ pulls, trunk, truncated = false, pr, changes }) {
     stack: chain.map(row),
     next: next ? next.number : null,
     // After `next` merges, the pull requests on top of it must target trunk.
-    retarget: next
-      ? children(next).map((p) => ({ pr: p.number, from: p.base, to: trunk }))
-      : [],
+    // A pull request whose head is trunk (a backport) is never retargeted
+    // to trunk: it would merge trunk into itself.
+    retarget:
+      next && next.head !== trunk
+        ? children(next)
+            .filter((p) => p.head !== trunk)
+            .map((p) => ({ pr: p.number, from: p.base, to: trunk }))
+        : [],
     ...(matched ? { changes: matched } : {}),
     notes,
   };

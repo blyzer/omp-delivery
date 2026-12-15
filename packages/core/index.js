@@ -353,9 +353,7 @@ export function delivery(options, overrides = {}) {
       // Rows come top first. The native provider marks commits on the usual
       // trunk names; a configured trunk is found through its bookmarks too.
       const end = changes.findIndex(
-        (r) =>
-          r.trunk ||
-          (trunk && r.bookmarks.some((b) => b.split("@")[0] === trunk)),
+        (r) => r.trunk || (trunk && r.bookmarks.includes(trunk)),
       );
       changes = (end < 0 ? changes : changes.slice(0, end))
         .reverse()

@@ -157,6 +157,35 @@ test("long-lived branches, cycles, truncation and drafts are noted", () => {
   assert.deepEqual([draft.next, draft.notes], [1, ["#1 is a draft"]]);
 });
 
+test("backports, duplicates and bookmarks with @ are planned exactly", async () => {
+  // A backport on top of the release PR is never retargeted to trunk.
+  const back = stackPlan({
+    pulls: [pr(5, "main", "release"), pr(1, "release", "main")],
+    trunk: "main",
+    pr: 1,
+  });
+  assert.deepEqual([back.next, back.retarget], [5, []]);
+  // A forge listing a PR twice changes nothing.
+  const twice = stackPlan({
+    pulls: [...pulls, pr(2, "a", "b")],
+    trunk: "main",
+    pr: 2,
+  });
+  assert.deepEqual(
+    [twice.stack.map((p) => p.pr), twice.retarget, twice.notes],
+    [[1, 2, 3], [{ pr: 2, from: "a", to: "main" }], []],
+  );
+  // The same base and head is noted once, wherever it sits.
+  for (const start of [1, 2]) {
+    const same = stackPlan({
+      pulls: [pr(1, "x", "x"), pr(2, "x", "y")],
+      trunk: "main",
+      pr: start,
+    });
+    assert.deepEqual(same.notes, ["#1 has the same base and head branch"]);
+  }
+});
+
 test("a JJ stack is matched to PRs through bookmarks", () => {
   const change = (changeId, bookmarks) => ({
     changeId,
@@ -478,7 +507,7 @@ test("stackPlan runs through Delivery for Git and JJ", async (t) => {
         origin: () => "github.com/team/r",
         stack: () => [
           { ...rows[2], trunk: false },
-          { ...rows[3], bookmarks: ["develop@origin"], trunk: false },
+          { ...rows[3], bookmarks: ["develop"], trunk: false },
           {
             ...rows[3],
             changeId: "yyyy",
@@ -493,6 +522,30 @@ test("stackPlan runs through Delivery for Git and JJ", async (t) => {
   assert.deepEqual(
     [onDevelop.changes.map((c) => c.changeId), onDevelop.next, onDevelop.notes],
     [["kkkk"], 1, []],
+  );
+  // A local bookmark containing @ is an ordinary branch, not trunk.
+  const at = delivery(
+    { ...base, vcs: "jj", trunk: "main" },
+    {
+      github: () => ({
+        pulls: () => ({
+          pulls: [pr(1, "main", "a"), pr(2, "a", "main@hotfix")],
+          truncated: false,
+        }),
+      }),
+      jj: () => ({
+        origin: () => "github.com/team/r",
+        stack: () => [
+          { ...rows[1], bookmarks: ["main@hotfix"] },
+          rows[2],
+          rows[3],
+        ],
+      }),
+    },
+  );
+  assert.deepEqual(
+    (await at.invoke("stackPlan", {}, ctx)).changes.map((c) => c.pr),
+    [1, 2],
   );
   stack = [{ changeId: "kkkk", revision: "k", summary: "a" }];
   await assert.rejects(
