@@ -30,15 +30,17 @@ for (const len of [40, 12])
     const fetch = async (url) =>
       String(url).includes("/statuses")
         ? json({ values: [{ state: "SUCCESSFUL", key: "ci" }], size: 1 })
-        : json({
-            state: "OPEN",
-            source: {
-              commit: { hash: head.slice(0, len) },
-              branch: { name: "b" },
-            },
-            destination: { branch: { name: "main" } },
-            links: { html: { href: "u" } },
-          });
+        : String(url).includes("/commit/")
+          ? json({ hash: head })
+          : json({
+              state: "OPEN",
+              source: {
+                commit: { hash: head.slice(0, len) },
+                branch: { name: "b" },
+              },
+              destination: { branch: { name: "main" } },
+              links: { html: { href: "u" } },
+            });
     const ctx = (sessionId) => ({ cwd: root, sessionId, fetch });
     await app.invoke("claim", {}, ctx("author"));
     await app.invoke("verify", {}, ctx("reviewer"));
