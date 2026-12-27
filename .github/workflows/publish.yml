@@ -46,7 +46,7 @@ jobs:
       - uses: ./.github/actions/setup-jj
         timeout-minutes: 10
       - run: jj --version
-      - run: npm ci --offline --ignore-scripts
+      - run: npm ci --ignore-scripts
       - run: npm run check
         env:
           DELIVERY_REQUIRE_JJ: "1"

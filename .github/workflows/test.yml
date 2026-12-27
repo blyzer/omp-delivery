@@ -27,7 +27,7 @@ jobs:
       - uses: ./.github/actions/setup-jj
         timeout-minutes: 10
       - run: jj --version
-      - run: npm ci --offline --ignore-scripts
+      - run: npm ci --ignore-scripts
       - run: npm run check
         env:
           DELIVERY_REQUIRE_JJ: "1"
@@ -70,7 +70,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      - run: npm ci --offline --ignore-scripts
+      - run: npm ci --ignore-scripts
       - run: bun install --frozen-lockfile
         working-directory: fabric-host
       - name: Install OMP ${{ matrix.omp }}

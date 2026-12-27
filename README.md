@@ -7,7 +7,7 @@ An opt-in set of delivery checks for Oh My Pi. Run with standalone OMP, through 
 Supported OMP releases are 19.2.1 through the latest 19.x (CI tests 19.2.1 and 19.6.1); the `omp` and `fabric` packages declare this as an optional peer dependency. Use a recent Bun for OMP and Node 22+ for the portable npm workspace. From the extracted repository run
 
 ```sh
-npm ci --offline --ignore-scripts
+npm ci --ignore-scripts
 npm run check
 ```
 
@@ -17,6 +17,8 @@ The packages target the public npm registry (`registry.npmjs.org`). [omppackages
 omp plugin install omp-delivery-omp
 # or: omp plugin install omp-delivery-fabric
 ```
+
+`npm run check` includes property tests, a model of the evidence rules, and a comparison of the PR guard with real bash (skipped on Windows).
 
 Run `npm run test:packages` to build and install local tarballs offline in a temporary directory. It checks both entry points with only core and contracts installed, then checks the full package set. The test does not publish anything.
 
@@ -93,7 +95,7 @@ Use the JJ package's programmatic `workspace(ctx, parent)` to create a named wor
 ## Validation
 
 - `npm run check` checks syntax and runs Node tests. JJ tests require jj on PATH and otherwise skip.
-- `npm run format` formats the repository with Prettier 3.8.1, and `npm run format:check` verifies it, as CI does. Both fetch the pinned Prettier through npx, so the workspace keeps no external dependencies and `npm ci --offline` still works.
+- `npm run format` formats the repository with Prettier 3.8.1, and `npm run format:check` verifies it, as CI does. Both fetch the pinned Prettier through npx, so it is not a dependency of the workspace. The published packages have no external dependencies; the tests use `fast-check`, a development dependency, so `npm ci` needs the registry or a filled cache.
 - `bun scripts/host-test.js /path/to/omp-fabric` loads both entries through OMP's actual extension loader with fixture sessions and invokes a tool and a Fabric registry action. The checkout needs installed dependencies.
 - `node scripts/live.js /checkout owner/repo 16` reads the local checkout and actual PR status.
 - `node scripts/bench.js /checkout` measures warmed status and snapshot operations separately.

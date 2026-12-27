@@ -14,5 +14,8 @@
     "test:packages": "node scripts/test-packages.js",
     "format": "npx --yes prettier@3.8.1 --write .",
     "format:check": "npx --yes prettier@3.8.1 --check ."
+  },
+  "devDependencies": {
+    "fast-check": "4.11.1"
   }
 }
