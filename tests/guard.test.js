@@ -474,3 +474,51 @@ test("each forge's guard blocks what can open a request elsewhere, and only that
     }
   }
 });
+
+test("the GitLab guard covers OMP's gitlab tool", async (t) => {
+  const [url, config] = setups.gitlab;
+  const cwd = mkdtempSync(join(tmpdir(), "guard-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q"], { cwd });
+  execFileSync("git", ["remote", "add", "origin", url], { cwd });
+  const app = delivery({
+    vcs: "git",
+    root: cwd,
+    protectPR: true,
+    actions: ["target"],
+    ...config,
+  });
+  const blocked = async (input, at = cwd) =>
+    Boolean(
+      (await app.guard({ toolName: "gitlab", input }, { cwd: at }))?.block,
+    );
+  const create = (repo) => ({ op: "mr_create", title: "t", repo });
+  for (const repo of [
+    "gitlab.com/g/p",
+    "https://gitlab.com/g/p",
+    "https://gitlab.com/g/p.git",
+  ])
+    assert.equal(await blocked(create(repo)), false, repo);
+  for (const repo of [
+    undefined,
+    "",
+    "g/p",
+    "gitlab.com/evil/x",
+    "https://evil.example/g/p",
+    "http://gitlab.com/g/p",
+    ["gitlab.com/g/p"],
+  ])
+    assert.equal(await blocked(create(repo)), true, String(repo));
+  assert.equal(await blocked(create("gitlab.com/g/p"), tmpdir()), true);
+  for (const name of ["GITLAB_API_HOST", "API_PROTOCOL", "GLAB_API_PROTOCOL"]) {
+    process.env[name] = "x";
+    try {
+      assert.equal(await blocked(create("gitlab.com/g/p")), true, name);
+    } finally {
+      delete process.env[name];
+    }
+  }
+  // Operations that open nothing are left alone.
+  for (const op of ["mr_update", "mr_push", "search_mrs", "repo_view"])
+    assert.equal(await blocked({ op, repo: "gitlab.com/evil/x" }), false, op);
+});

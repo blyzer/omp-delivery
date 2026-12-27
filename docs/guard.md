@@ -35,6 +35,8 @@ Text that merely mentions `gh pr create`, such as an `echo` or a commit message,
 
 ## GitLab
 
+OMP's `gitlab` tool (`op: mr_create`) is allowed only when `repo` names the pinned project, as `https://host/group/project` or `host/group/project`. An omitted `repo` is blocked, because glab would pick the project from the checkout. The other operations are left alone.
+
 `glab mr create` (or `glab mr new`) is allowed only when it names the pinned project exactly once, as its full URL.
 
 | Bash command                                                                                           | Result  |

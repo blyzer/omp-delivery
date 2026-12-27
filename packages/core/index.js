@@ -807,8 +807,33 @@ export function delivery(options, overrides = {}) {
         const input = event.input ?? {};
         const refuse = (reason) => ({ block: true, reason });
         if (c.forge === "gitlab") {
-          if (event.toolName !== "bash") return;
           const pinned = "https://" + c.host + "/" + c.repo;
+          // OMP's gitlab tool opens merge requests through glab. Without
+          // `repo`, glab picks the project from the checkout.
+          if (event.toolName === "gitlab") {
+            if (input.op !== "mr_create") return;
+            try {
+              const repo = typeof input.repo === "string" ? input.repo : "";
+              // A host without a dot or port is read as a group name.
+              check(
+                pinnedGitLab(repo) ||
+                  (/[.:]/.test(c.host) && pinnedGitLab("https://" + repo)),
+                "Pass repo " + pinned + " to the gitlab tool",
+              );
+              check(
+                !["GITLAB_API_HOST", "API_PROTOCOL", "GLAB_API_PROTOCOL"].some(
+                  (name) => process.env[name],
+                ),
+                "Unset GITLAB_API_HOST and GLAB_API_PROTOCOL to open merge requests",
+              );
+              scope(ctx);
+              await target(ctx);
+            } catch (e) {
+              return refuse(e.message);
+            }
+            return;
+          }
+          if (event.toolName !== "bash") return;
           const found = guarded(input.command, "glab");
           for (const { args, does } of found) {
             if (does?.kind === "unknown")
