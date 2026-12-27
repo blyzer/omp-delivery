@@ -8,7 +8,7 @@ Evidence writes use a lock directory and rename, without `fsync`. A dead process
 
 ## Decision
 
-Keep fail-closed behavior and manual lock recovery. Say what to do in the error. Add fault-injection tests that wrap `node:fs` in a child process. Do not add failpoints to production code.
+Keep fail-closed behavior and manual lock recovery. Say what to do in the error. Add fault-injection tests that wrap `node:fs` in a child process. Do not add failpoints to production code. A failed adapter load is retried on the next call (owner's decision).
 
 ## Alternatives
 

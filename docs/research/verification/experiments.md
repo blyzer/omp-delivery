@@ -20,6 +20,8 @@ Harnesses are in [`harness/`](harness/). They import the real packages, use temp
 | `installer.mjs`                 | Kill the prebuild installer at each step                                                             | Destination always old or new, never corrupt                                                                                                      |
 | `residue.mjs`                   | JJ workspace `add` fails                                                                             | Temp directory left (F9)                                                                                                                          |
 | `runtime-retry.mjs`             | Loader fails once                                                                                    | Never retried (F8)                                                                                                                                |
+| `forgejo-live.mjs`              | Real Gitea 1.27.3, one failing status among N passing                                                | 5 and 30: `ci-failed`. 31 and 60: server says `success`, Delivery says ready (F4)                                                                 |
+| `eval-capture.mjs`              | Lexical screen of `eval` code against cells that really open a request                               | 5 of 11 caught; 3 of 5 harmless cells blocked                                                                                                     |
 | `jazzer.sh`                     | Coverage-guided fuzzing of `calls()`                                                                 | F7 after 89,116 runs (9 s); a further 506,747 runs on a patched scratch copy found nothing. 20,000 random strings had not found F7                |
 
 Other checks:
@@ -28,7 +30,7 @@ Other checks:
 - `cargo audit` on `native/Cargo.lock` (253 packages): no vulnerabilities, 9 "unsound" warnings, all `heapless` 0.8.0 through `gix-hash` and `faster-hex`. `npm audit --omit=dev`: none.
 - `tsc --checkJs` without configuration: 9 errors, none shown to be a defect.
 
-Limits of these results: forge behavior is faked except the Bitbucket API shape; the guard oracle covers bash, not other shells; everything ran on Linux x64.
+Limits of these results: forge behavior is faked except the Bitbucket API shape and the Gitea status run; the guard oracle covers bash, not other shells; everything ran on Linux x64.
 
 ## Costs measured
 

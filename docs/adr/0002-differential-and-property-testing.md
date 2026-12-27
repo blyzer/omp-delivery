@@ -10,6 +10,8 @@ The guard re-implements part of bash and `remote()` part of git. Forge adapters 
 
 Where a reference exists, generate inputs and compare with it: bash with recording shims for the guard, git with a fake SSH for origins, Git against JJ for versions. Where none exists, use a reference model or the vendor's published schema, and copy fixtures from real response shapes. A new forge or host tool needs a response captured or cited from its reference before support is claimed.
 
+When the guard cannot fully read a command that names a forge CLI, it refuses it (owner's decision). Code run by `eval` cannot be read this way; see [eval-capture.md](../research/verification/eval-capture.md).
+
 ## Alternatives
 
 Vendored shell parser: a production dependency, and it still needs the same comparison. Live forge tests in CI: credentials and flakiness; keep `scripts/live.js` manual.

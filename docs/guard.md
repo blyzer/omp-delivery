@@ -93,6 +93,7 @@ Arguments that start with `@`, or values after `=@`, are refused in `az repos pr
 
 The hook applies to the host session, so scope it to a specific project. It is not a permission system. It cannot see:
 
+- code run by OMP's `eval` tool (Python or JavaScript) that starts a process or calls an API itself; only its `tool.bash` calls reach the hook. To close this, deny the tool (`tools.approval.eval: deny`) or use a token that cannot write pull requests
 - a command name held in a variable (`$G pr create`) or produced by substitution (`$(which gh)`), and a `bash -c` string held in a variable
 - shell aliases, functions and script files, runners other than `xargs`, `parallel`, `sem`, `find`, `rush` and `xe` or held in a variable, options set in a runner's config file (`~/.parallel/config`), and programs a runner reads from its input: a runner's command that ends at a wrapper (`xargs env`) or a bare `parallel` with no command
 - settings made by an earlier command, such as an exported `GITLAB_API_HOST` or glab's config file edited directly
