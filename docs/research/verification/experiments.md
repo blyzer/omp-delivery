@@ -32,8 +32,38 @@ Limits of these results: forge behavior is faked except the Bitbucket API shape;
 
 ## Costs measured
 
-Pending.
+Measured on an idle 4-CPU Linux x64 container, Node 22.24.0. CPU is user plus system time across child processes; memory is the largest single child, not the total. All exited 0.
+
+| Command                          | Wall s | CPU s | Peak MB |
+| -------------------------------- | ------ | ----- | ------- |
+| `npm run check`                  | 4.9    | 6.8   | 113     |
+| `npm run test:packages`          | 2.0    | 1.4   | 124     |
+| `node corpus.mjs`                | 0.5    | 0.5   | 49      |
+| `node fuzz.mjs` (6,000 commands) | 22.6   | 22.9  | 67      |
+| `node remote.mjs`                | 1.1    | 0.7   | 55      |
+| `node model.mjs`                 | 82.1   | 60.1  | 99      |
+| `node faults.mjs`                | 12.2   | 16.3  | 50      |
+| `node props.mjs`                 | 0.8    | 1.3   | 213     |
+| `node forge.mjs`                 | 6.6    | 7.4   | 89      |
+| `node installer.mjs`             | 0.8    | 0.5   | 102     |
+| `node vers.mjs`                  | 35.9   | 23.4  | 95      |
+
+Dependencies added to the repository: none. The harnesses use fast-check (dev, in `harness/` only).
 
 ## Mutation testing
 
-Pending: the run is in progress.
+StrykerJS 9, command runner over the whole suite, concurrency 4, coverage analysis off, `jj` required: 2,125 mutants in 94 minutes. Score 62.3% (1,272 killed, 52 timed out, 801 survived), against 97.9% line coverage.
+
+| File                 | Score | Survived |
+| -------------------- | ----- | -------- |
+| `core/stack.js`      | 91.4  | 15       |
+| `core/evidence.js`   | 70.3  | 85       |
+| `contracts/index.js` | 67.2  | 62       |
+| `core/runtime.js`    | 66.7  | 30       |
+| `core/shell.js`      | 56.0  | 609      |
+
+Survivors were sampled, not all triaged; some are error-message strings or may be equivalent. Ones that point at real test gaps:
+
+- `evidence.js` lines 34 to 36: removing the read-time `record.author === record.verifier` check fails no test. `verify` rejects the same session when writing, so this is the untested second line of I3.
+- `evidence.js` line 47: the `age >= 0` guard against a record from the future is untested.
+- `contracts/index.js` lines 12 and 30 to 32: the `stackDepth` bounds and parts of repository path validation are untested.
