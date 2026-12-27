@@ -396,3 +396,35 @@ test("GitHub reports base, head and default branch", async () => {
   }).pull({ pr: 2 }, ctx);
   assert.deepEqual([p.base, p.head, p.trunk], ["a", "b", "main"]);
 });
+test("Bitbucket expands the abbreviated head hash before comparing", async () => {
+  const pr = {
+    state: "OPEN",
+    source: { commit: { hash: revision.slice(0, 12) } },
+    links: { html: { href: "u" } },
+  };
+  const statuses = { values: [{ state: "SUCCESSFUL", key: "ci" }], size: 1 };
+  const urls = [];
+  const inner = fixture("api.bitbucket.org", [
+    pr,
+    { hash: revision },
+    statuses,
+  ]);
+  const ctx = {
+    fetch: (url, opts) => (urls.push(url.pathname), inner.fetch(url, opts)),
+  };
+  const got = await bitbucket({ repo }).pull({ pr: 2 }, ctx);
+  assert.equal(got.revision, revision);
+  assert.equal(got.ci, "passed");
+  assert.deepEqual(urls.slice(1), [
+    "/2.0/repositories/team/project/commit/" + revision.slice(0, 12),
+    "/2.0/repositories/team/project/commit/" + revision + "/statuses",
+  ]);
+  // Anything that is not the same commit in full is refused.
+  for (const hash of ["b".repeat(40), revision.slice(0, 12), undefined]) {
+    const wrong = fixture("api.bitbucket.org", [pr, { hash }]);
+    await assert.rejects(
+      bitbucket({ repo }).pull({ pr: 2 }, wrong),
+      /full commit hash/,
+    );
+  }
+});

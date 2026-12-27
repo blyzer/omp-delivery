@@ -56,10 +56,21 @@ export function create(c) {
     }
     return "unknown";
   }
+  // Pull requests carry an abbreviated head hash; evidence is bound to the
+  // full one, so ask for the commit and accept only the same commit in full.
+  async function full(ctx, hash) {
+    if (/^[0-9a-f]{40}$/.test(hash)) return hash;
+    const commit = await get(ctx, "/commit/" + encodeURIComponent(hash));
+    check(
+      /^[0-9a-f]{40}$/.test(commit.hash) && commit.hash.startsWith(hash),
+      "Bitbucket did not return the full commit hash",
+    );
+    return commit.hash;
+  }
   return {
     async pull({ pr }, ctx) {
       const p = await get(ctx, "/pullrequests/" + positive(pr));
-      const revision = p.source.commit.hash;
+      const revision = await full(ctx, p.source.commit.hash);
       const repo = needsTrunk(c)
         ? await optional(ctx, () => get(ctx, ""))
         : undefined;
