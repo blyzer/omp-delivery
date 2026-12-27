@@ -1,6 +1,15 @@
 # Implementation plan and backlog
 
-Nothing here is implemented. "Prod" changes shipped code; "Dev" changes tests or workflows only. Every fix starts with its failing test. Rollback for all is reverting the commit: no data format changes.
+Status on 2026-12-27: WP1 to WP11 are implemented on `claude/nice-brown-7z4vfv`; WP12 waits for the owner. The text below is the plan as written. Where the work differed:
+
+- **WP2** refuses a program built at run time when the words after it could open a request, so `$G pr create` is now refused too. The remaining limit is a command with the program and both subcommands built at run time.
+- **WP2** also fixes a case the differential test found later: the `)` of a `case` pattern ended a `$( )` early.
+- **WP3** was checked against the host's source (hooks receive the registered tool name), not with a loaded `gitlab` tool in `host-test.js`.
+- **WP4 and WP5** are not confirmed against a real Forgejo or Azure DevOps.
+- **WP6** changes to the workflows have not run on GitHub yet.
+- **WP7** ends the workspace's freedom from external dependencies: `fast-check` is a development dependency, so CI runs `npm ci`, not `npm ci --offline`.
+
+"Prod" changes shipped code; "Dev" changes tests or workflows only. Every fix starts with its failing test. Rollback for all is reverting the commit: no data format changes.
 
 ## Backlog
 

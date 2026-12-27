@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { workspace } from "omp-delivery-jj";
-import { Runtime } from "omp-delivery-core";
+import { delivery, Runtime } from "omp-delivery-core";
 
 const CHILD = fileURLToPath(new URL("helpers/fault-fs.js", import.meta.url));
 
@@ -91,7 +91,7 @@ test("an unreadable record names the file and the way out", (t) => {
     );
 });
 
-test("a record is not trusted beyond what it can show", (t) => {
+test("a record is not trusted beyond what it can show", async (t) => {
   const r = repo(t);
   run(r, "claim", "author");
   run(r, "verify", "reviewer");
@@ -108,6 +108,20 @@ test("a record is not trusted beyond what it can show", (t) => {
   assert.deepEqual(blockers({ author: undefined }), [
     "no-independent-verifier",
   ]);
+  // A record dated ahead of the clock has no age, so an age limit expires it.
+  const app = delivery({
+    root: r.root,
+    stateDir: r.state,
+    actions: ["freshness"],
+    checks: [[process.execPath, "-e", "0"]],
+    maxAgeMs: 60_000,
+  });
+  const aged = async (timestamp) => {
+    writeFileSync(file, JSON.stringify({ ...record, timestamp }));
+    return (await app.invoke("freshness", {}, { cwd: r.root })).blockers;
+  };
+  assert.deepEqual(await aged(Date.now()), []);
+  assert.deepEqual(await aged(Date.now() + 3_600_000), ["expired"]);
 });
 
 test("a failed JJ workspace leaves no directory behind", async (t) => {

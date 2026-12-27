@@ -18,6 +18,8 @@ Research on which verification `omp-delivery` needs beyond what it has. Audited 
 
 ## Findings
 
+These describe commit `093b330`. F1 to F10 are since fixed on `claude/nice-brown-7z4vfv`; see the [implementation plan](implementation-plan.md) for what is still unconfirmed.
+
 The example suite passes (110/110) with 97.9% line coverage, and these still got through it. All were reproduced here unless marked.
 
 | #   | Finding                                                                                                           | Effect                                                                                                                             | Found by                       |
