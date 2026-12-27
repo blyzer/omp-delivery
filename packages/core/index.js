@@ -726,12 +726,16 @@ export function delivery(options, overrides = {}) {
   // The calls of `tool` in a Bash command, each with what it does.
   function guarded(command, tool) {
     return calls(command)
-      .filter((call) => call.program === tool || call.overflow)
+      .filter((call) => call.program === tool || call.overflow || call.unread)
       .map((call) => ({
         ...call,
-        does: call.overflow
-          ? unknown
-          : action(tool, call.args, call.indirect === "args", call.holders),
+        does:
+          call.overflow ||
+          call.unread ||
+          // Run by a runner with no subcommand: its input supplies one.
+          (call.fed && call.args.every((w) => w.text.startsWith("-")))
+            ? unknown
+            : action(tool, call.args, call.indirect === "args", call.holders),
       }));
   }
   // The project named by -R/--repo. pflag lets the last -R win and accepts

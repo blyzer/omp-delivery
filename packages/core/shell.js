@@ -91,6 +91,31 @@ function substitution(text, i) {
   return [text.slice(i + 2), text.length];
 }
 
+// Where the word starting at `i`, a redirection's target, ends. Quotes and
+// substitutions are part of it.
+function wordEnd(text, i) {
+  let j = i;
+  if (/^[<>]\(/.test(text.slice(j, j + 2))) return substitution(text, j)[1];
+  while (j < text.length) {
+    const ch = text[j];
+    if (ch === "\\") j += 2;
+    else if (ch === "'") {
+      const close = text.indexOf("'", j + 1);
+      j = close < 0 ? text.length : close + 1;
+    } else if (ch === '"') {
+      for (j++; j < text.length && text[j] !== '"'; j++)
+        if (text[j] === "\\") j++;
+        else if (text[j] === "`" || (text[j] === "$" && text[j + 1] === "("))
+          j = substitution(text, j)[1] - 1;
+      j++;
+    } else if (ch === "`" || (ch === "$" && text[j + 1] === "("))
+      j = substitution(text, j)[1];
+    else if (/[\s;&|()<>]/.test(ch)) break;
+    else j++;
+  }
+  return Math.min(j, text.length);
+}
+
 // Variables a caller sets, which the shell does not split.
 const STEADY = ["HOME", "USER", "LOGNAME", "TMPDIR"];
 // Whether `text` could change one of them.
@@ -194,24 +219,35 @@ export function lex(text, steady = !resets(text)) {
       i = next - 1;
     } else if (ch === "#" && !word) {
       while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+    } else if (/[<>]/.test(ch) && text[i + 1] === "(") {
+      // Process substitution: the shell runs it and passes a file name.
+      const [inner, next] = substitution(text, i);
+      nested.push(inner);
+      rewritten(false);
+      i = next - 1;
     } else if (/[<>]/.test(ch) || (ch === "&" && text[i + 1] === ">")) {
       // A redirection: drop it and its target, unless it is the
       // descriptor of one (2>&1).
       end();
+      const last = words.at(-1);
+      // {name}>file names a variable for the descriptor, not an argument.
       if (
-        words.length &&
-        /^\d+$/.test(words.at(-1).text) &&
-        !words.at(-1).dynamic
+        last &&
+        ((/^\d+$/.test(last.text) && !last.dynamic) ||
+          (/^\{[A-Za-z_]\w*\}$/.test(last.text) && text[i - 1] === "}"))
       )
         words.pop();
       let j = i;
       while (/[<>&|-]/.test(text[j + 1] ?? "") && j - i < 3) j++;
       const op = text.slice(i, j + 1);
+      // >&- and <&- close a descriptor and take no target.
+      if (op.endsWith("&-")) {
+        i = j;
+        continue;
+      }
       while (text[j + 1] === " " || text[j + 1] === "\t") j++;
       // The target: one word, whose substitutions still run.
-      const target = text
-        .slice(j + 1)
-        .match(/^(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|()<>'"\\])*/)[0];
+      const target = text.slice(j + 1, wordEnd(text, j + 1));
       const read = lex(target, steady);
       nested.push(...read.nested);
       if (op === "<<<")
@@ -515,6 +551,35 @@ const PASSING = new Set([
 // Programs that run the next one after one word of their own: a lock file,
 // a new root, a host.
 const PASSING_AFTER_ONE = new Set(["flock", "chroot", "ssh"]);
+// An unquoted brace list, which the shell expands into several words.
+const BRACES = /(?<!\$)\{[^{}]*(?:,|\.\.)[^{}]*\}/;
+// Whether the words after an unreadable program could open a request: "pr"
+// or "mr", then "create" or "new", where any of them may itself be
+// unreadable (null) but at least one is written out.
+function opens(words) {
+  const [a, b, c] = words
+    .filter((w) => !w.text.startsWith("-"))
+    .map((w) => (w.dynamic ? w.prefix || null : w.text));
+  const verb = (v) => v === "create" || v === "new";
+  if (a === null && b === null) return verb(c);
+  if (a === "repos")
+    return (b === "pr" || b === null) && (verb(c) || c === null);
+  return (
+    (a === "pr" || a === "mr" || a === "pulls" || a === null) &&
+    (verb(b) || b === null)
+  );
+}
+// Whether the program of a command, past any wrappers, cannot be read and
+// may be a forge CLI: a brace list, a word starting with a CLI's name, or
+// any unreadable program followed by words that open a request.
+function unread(words) {
+  return programAt(words, 0).some((k) => {
+    const w = words[k];
+    if (!w.dynamic) return false;
+    if (BRACES.test(w.text) || TOOLS.has(base(w.prefix))) return true;
+    return opens(words.slice(k + 1));
+  });
+}
 // The indexes where the program of a command starting at `i` may stand:
 // past wrappers, their options, values that may belong to an option,
 // numbers and assignments, and the first other word. `seen` is shared by
@@ -653,7 +718,7 @@ export function calls(text, depth = 0, steady, outer, parallelEnv) {
       if (!w) break;
       if (!w.dynamic && KEYWORDS.has(w.text)) i++;
       else if (/^[A-Za-z_]\w*\+?=/.test(w.text)) i++;
-      else if (!w.dynamic && WRAPPERS[base(w.text)]) {
+      else if (!w.dynamic && Object.hasOwn(WRAPPERS, base(w.text))) {
         const wrapper = WRAPPERS[base(w.text)];
         const name = base(w.text);
         i++;
@@ -701,6 +766,14 @@ export function calls(text, depth = 0, steady, outer, parallelEnv) {
       for (const k of programAt(rest, 0))
         if (holds(rest[k].text, outer))
           for (const tool of TOOLS) call(tool, k, "args", outer);
+    if (unread(rest))
+      out.push({
+        program: null,
+        args: [],
+        words: rest,
+        direct: false,
+        unread: true,
+      });
     if (program.dynamic)
       out.push({ program: null, args, direct: false, words: rest });
     else out.push({ program: base(program.text), args, direct, words: rest });
@@ -741,8 +814,11 @@ export function calls(text, depth = 0, steady, outer, parallelEnv) {
       if (rest[j].dynamic) continue;
       const name = base(rest[j].text);
       const after = rest.slice(j + 1);
-      if (j > 0 && TOOLS.has(name)) call(name, j, "args", holders);
-      else if (r && programs.has(j) && holds(rest[j].text, holders))
+      if (j > 0 && TOOLS.has(name)) {
+        call(name, j, "args", holders);
+        // A runner that runs this program may add arguments from its input.
+        if (r && programs.has(j)) out.at(-1).fed = true;
+      } else if (r && programs.has(j) && holds(rest[j].text, holders))
         for (const tool of TOOLS) call(tool, j, "args", holders);
       if (SHELLS.has(name) || name === "eval") {
         const run = script(name, after);

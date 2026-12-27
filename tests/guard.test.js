@@ -121,6 +121,96 @@ test("commands are split into words as the shell splits them", () => {
   assert.ok(calls(deep).some((c) => c.overflow));
 });
 
+const github = () =>
+  delivery({
+    root: "/nonexistent",
+    forge: "github",
+    repo: "o/r",
+    protectPR: true,
+    actions: [],
+  }).guard;
+const verdicts = async (commands) => {
+  const guard = github();
+  const got = {};
+  for (const command of commands)
+    got[command] = !!(
+      await guard({ toolName: "bash", input: { command } }, { cwd: "/" })
+    )?.block;
+  return got;
+};
+const all = (commands, value) =>
+  Object.fromEntries(commands.map((c) => [c, value]));
+
+// Each of these runs `gh pr create` in bash.
+test("redirections do not hide the words after them", async () => {
+  const commands = [
+    "gh {fd}>/dev/null pr create",
+    "gh pr {f}>o create",
+    "gh {v}<&0 pr create",
+    "gh pr >&- create",
+    "gh pr 2>&- create",
+    "gh pr <&- create",
+    "gh pr > $(echo o) create",
+    "gh pr > `echo o` create",
+    "gh pr > ${D:-o} create",
+    "gh pr > >(cat) create",
+    "gh pr -F <(cat x) create",
+  ];
+  assert.deepEqual(await verdicts(commands), all(commands, true));
+  // What a redirection runs is still read.
+  const nested = [
+    "true > $(gh pr create)",
+    ": > >(gh pr create)",
+    "cat <(gh pr create)",
+  ];
+  assert.deepEqual(await verdicts(nested), all(nested, true));
+});
+
+test("a program that cannot be read is refused", async () => {
+  const commands = [
+    "{gh,pr,create}",
+    "{gh,} pr create",
+    "g{h,} pr create",
+    "env {gh,pr,create}",
+    "gh$U pr create",
+    "gh$IFS'pr' create",
+    "$G pr create",
+    "$(which gh) pr create",
+    "`echo gh` pr create",
+    "${U:-gh} pr create",
+    "env $G pr create",
+    "$(echo gh) pr$U create",
+    "$(echo gh) pr `echo create`",
+    "`echo gh` $(echo pr) create",
+    "echo pr create | xargs gh",
+  ];
+  assert.deepEqual(await verdicts(commands), all(commands, true));
+});
+
+test("unrelated braces, variables and runners stay allowed", async () => {
+  const commands = [
+    "mkdir -p src/{a,b}",
+    "cp file{,.bak}",
+    "echo {fd} > out",
+    "gh pr view 1 >&- 2>&-",
+    "gh pr list > $(mktemp)",
+    "diff <(sort a) <(sort b)",
+    "{ echo ok; }",
+    "find . -exec grep -n x {} +",
+    "$EDITOR notes.md",
+    "$TOOL pr view 1",
+    "$TOOL $FILE",
+    "ls | xargs which gh",
+    "which gh",
+  ];
+  assert.deepEqual(await verdicts(commands), all(commands, false));
+});
+
+test("command names that are Object keys are ordinary programs", async () => {
+  const commands = ["constructor -g", "toString -x", "__proto__ -a"];
+  assert.deepEqual(await verdicts(commands), all(commands, false));
+});
+
 test("each forge's guard blocks what can open a request elsewhere, and only that", async (t) => {
   const P =
     "--organization https://dev.azure.com/org --project team --repository r";
