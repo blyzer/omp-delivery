@@ -24,47 +24,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Install verified Jujutsu 0.48.0
+      - uses: ./.github/actions/setup-jj
         timeout-minutes: 10
-        shell: pwsh
-        run: |
-          $target = "$env:RUNNER_OS-$env:RUNNER_ARCH"
-          $archives = @{
-            'Linux-X64' = @('jj-v0.48.0-x86_64-unknown-linux-musl.tar.gz', '8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e')
-            'Linux-ARM64' = @('jj-v0.48.0-aarch64-unknown-linux-musl.tar.gz', '70e76772b37f5ef6bab8f896958b9bff9c9ace880b7219f7ca22a31887603dd9')
-            'Windows-X64' = @('jj-v0.48.0-x86_64-pc-windows-msvc.zip', 'aa752a2ec0f9c71495b7f8a2aaf26c0f5569597a2dcd42b9172089e2da4ca6c5')
-            'Windows-ARM64' = @('jj-v0.48.0-aarch64-pc-windows-msvc.zip', 'acfdedc29abb097c974c23e4cc964bf8d9a0467afdc2ffbe1bed88038c6a9bc4')
-            'macOS-X64' = @('jj-v0.48.0-x86_64-apple-darwin.tar.gz', '1e7073ad1a591eec68cbdbe00706fcb2f1078505c5f687af3cb3b66e8a8d32f7')
-            'macOS-ARM64' = @('jj-v0.48.0-aarch64-apple-darwin.tar.gz', 'b07c08bb399066b4997322f368a2b55c0cac904e20027a2cd8ba0dbbcca65ede')
-          }
-          if (!$archives.ContainsKey($target)) { throw "Unsupported JJ runner: $target" }
-          $file, $sha = $archives[$target]
-          $archive = Join-Path $env:RUNNER_TEMP $file
-          $dir = Join-Path $env:RUNNER_TEMP 'jj-bin'
-          $url = "https://github.com/jj-vcs/jj/releases/download/v0.48.0/$file"
-          $timeouts = if ($PSVersionTable.PSVersion -ge [version]'7.4') {
-            @{ ConnectionTimeoutSeconds = 15; OperationTimeoutSeconds = 60 }
-          } else {
-            @{ TimeoutSec = 60 }
-          }
-          for ($attempt = 1; $attempt -le 3; $attempt++) {
-            try {
-              Invoke-WebRequest -Uri $url -OutFile $archive @timeouts -ErrorAction Stop
-              break
-            } catch {
-              if ($attempt -eq 3) { throw }
-              Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
-              Start-Sleep -Seconds (2 * $attempt)
-            }
-          }
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $sha) { throw 'JJ checksum mismatch' }
-          if ($IsWindows) {
-            Expand-Archive $archive -DestinationPath $dir
-          } else {
-            New-Item -ItemType Directory -Path $dir
-            tar -xzf $archive -C $dir
-          }
-          $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - run: jj --version
       - run: npm ci --offline --ignore-scripts
       - run: npm run check
