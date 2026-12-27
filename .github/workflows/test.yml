@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        omp: ["19.2.1", "19.6.1"]
+        omp: ["19.2.1", "19.6.1", "19.8.14"]
     name: host (OMP ${{ matrix.omp }})
     runs-on: ubuntu-latest
     steps:

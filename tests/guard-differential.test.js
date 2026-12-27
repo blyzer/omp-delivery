@@ -118,6 +118,15 @@ function creates([tool, ...args]) {
   return /^pr (create|new)(?![^ ])/.test(words.join(" "));
 }
 
+// The documented limit: the program and both subcommands are all built at run
+// time, so no word of the request is written out. See docs/guard.md.
+const built = (word) =>
+  "(?:\\$\\(echo " + word + "\\)|`echo " + word + "`|\\$\\{U:-" + word + "\\})";
+const ALL_BUILT = new RegExp(
+  [built("gh"), built("pr"), built("create")].join("[^]*?"),
+);
+const allBuilt = (command) => ALL_BUILT.test(command);
+
 test(
   "the guard refuses what bash would run",
   { skip: process.platform === "win32" && "needs bash" },
@@ -133,8 +142,11 @@ test(
     });
     let opened = 0;
     const missed = [];
-    for (const input of fc.sample(command, { seed: 1, numRuns: 400 })) {
-      if (!run(input).some(creates)) continue;
+    for (const input of fc.sample(command, {
+      seed: Number(process.env.GUARD_SEED ?? 1),
+      numRuns: 400,
+    })) {
+      if (allBuilt(input) || !run(input).some(creates)) continue;
       opened++;
       const verdict = await guard(
         { toolName: "bash", input: { command: input } },
