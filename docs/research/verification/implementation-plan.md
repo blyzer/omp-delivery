@@ -1,6 +1,6 @@
 # Implementation plan and backlog
 
-Status on 2026-12-27: WP1 to WP11 are implemented on `claude/nice-brown-7z4vfv`; WP12 waits for the owner. The text below is the plan as written. Where the work differed:
+Status on 2026-12-27: WP1 to WP12 are implemented on `claude/nice-brown-7z4vfv`. The text below is the plan as written. Where the work differed:
 
 - **WP2** refuses a program built at run time when the words after it could open a request, so `$G pr create` is now refused too. The remaining limit is a command with the program and both subcommands built at run time.
 - **WP2** also fixes a case the differential test found later: the `)` of a `case` pattern ended a `$( )` early.

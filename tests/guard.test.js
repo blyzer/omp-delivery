@@ -524,3 +524,36 @@ test("the GitLab guard covers OMP's gitlab tool", async (t) => {
   for (const op of ["mr_update", "mr_push", "search_mrs", "repo_view"])
     assert.equal(await blocked({ op, repo: "gitlab.com/evil/x" }), false, op);
 });
+
+test('eval: "block" refuses every eval call, and only when asked', async () => {
+  const config = {
+    root: "/nonexistent",
+    forge: "github",
+    repo: "o/r",
+    protectPR: true,
+    actions: [],
+  };
+  const event = { toolName: "eval", input: { language: "py", code: "1" } };
+  const verdict = async (extra) =>
+    (await delivery({ ...config, ...extra }).guard(event, { cwd: "/" }))?.block;
+  assert.equal(await verdict({}), undefined);
+  for (const forge of ["github", "gitlab", "forgejo", "azure"])
+    assert.equal(
+      await verdict({
+        eval: "block",
+        forge,
+        repo: forge === "azure" ? "o/p/r" : "o/r",
+      }),
+      true,
+      forge,
+    );
+  for (const value of ["deny", true, ""])
+    assert.throws(
+      () => delivery({ ...config, eval: value }),
+      /eval may only be "block"/,
+    );
+  assert.throws(
+    () => delivery({ ...config, protectPR: false, eval: "block" }),
+    /eval: "block" needs protectPR/,
+  );
+});

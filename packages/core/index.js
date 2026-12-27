@@ -179,6 +179,9 @@ export function delivery(options, overrides = {}) {
       ["github", "gitlab", "forgejo", "azure"].includes(c.forge),
       "PR interception currently requires GitHub, GitLab, Forgejo or Azure",
     );
+  // eval runs code that can start processes the guard never sees.
+  check(c.eval === undefined || c.eval === "block", 'eval may only be "block"');
+  check(c.eval === undefined || c.protectPR, 'eval: "block" needs protectPR');
   const needsForge =
     [...actions].some(
       (a) =>
@@ -806,6 +809,10 @@ export function delivery(options, overrides = {}) {
     ? async (event, ctx) => {
         const input = event.input ?? {};
         const refuse = (reason) => ({ block: true, reason });
+        if (c.eval === "block" && event.toolName === "eval")
+          return refuse(
+            "eval is blocked while pull requests are guarded: use bash, which is checked",
+          );
         if (c.forge === "gitlab") {
           const pinned = "https://" + c.host + "/" + c.repo;
           // OMP's gitlab tool opens merge requests through glab. Without

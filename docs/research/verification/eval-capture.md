@@ -24,6 +24,6 @@ Option D was measured with [`harness/eval-capture.mjs`](harness/eval-capture.mjs
 
 ## Recommendation
 
-Document the gap (done in [guard.md](../../guard.md)). Offer C as an opt-in (`eval: "block"`), off by default. Recommend F to anyone who needs a guarantee: it is the only one that does not depend on reading what the agent runs. Do not build D.
+Document the gap (done in [guard.md](../../guard.md)). C is implemented as an opt-in (`eval: "block"`), off by default. Recommend F to anyone who needs a guarantee: it is the only one that does not depend on reading what the agent runs. Do not build D.
 
 Not tested: options A and C inside a running OMP session. Subagents and Fabric's `fabric_exec` were not tested for `eval`. Fabric re-emits `tool_call` for its nested `omp.bash` calls when it has the extension runner (`omp-fabric` `src/providers/omp-tools-provider.ts`, `#invokeWithEvents`), so the guard sees those.
