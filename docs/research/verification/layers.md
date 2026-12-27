@@ -2,20 +2,20 @@
 
 Scores are 0 to 5, benefit and cost independent. Days are engineering estimates, not measurements.
 
-| Layer                            | Now                    | Candidate for this code                                        | Benefit | Cost | Days    | Decision                                                            |
-| -------------------------------- | ---------------------- | -------------------------------------------------------------- | ------- | ---- | ------- | ------------------------------------------------------------------- |
-| L0 Static                        | syntax check, prettier | `tsc --checkJs` on contracts and adapters; clippy on `native/` | 2       | 2    | 1       | Optimize (clippy), Defer (tsc: needs JSDoc types)                   |
-| L1 Unit and regression           | 110 tests, 97.9% lines | Keep `node:test`                                               | 4       | 1    | per fix | Retain                                                              |
-| L2 Property                      | none                   | fast-check                                                     | 4       | 2    | 1.5     | Adopt                                                               |
-| L3 Stateful                      | none                   | fast-check arrays against a model                              | 3       | 2    | 1       | Adopt for evidence only                                             |
-| L4 Fuzzing                       | none                   | fast-check strings (PR); Jazzer.js 2 (manual)                  | 2       | 3    | 0.5     | Partition: properties in PR, Jazzer by hand when `shell.js` changes |
-| L5 Concurrency                   | none                   | Process-level test of the lock; `fc.scheduler` for Runtime     | 2       | 1    | 0.5     | Adopt those; Reject Loom, Shuttle                                   |
-| L6 Symbolic, model checking      | none                   | TLA+, Quint, Stateright, Kani, CrossHair                       | 1       | 4    | 5+      | Reject                                                              |
-| L7 Constraint solving            | none                   | Z3, cvc5, Varisat                                              | 0       | 4    | -       | Not applicable                                                      |
-| L8 Formal                        | none                   | gdp-wired, Verus, Creusot, Lean 4                              | 1       | 5    | 5+      | Reject                                                              |
-| L9 Mutation                      | none                   | StrykerJS                                                      | 2       | 3    | 0.5     | Pending                                                             |
-| L10 Differential and metamorphic | forge fixtures         | bash and git as references; Git against JJ                     | 5       | 2    | 1.5     | Adopt                                                               |
-| L11 Fault injection              | none                   | Kill and errno injection by wrapping `node:fs`; fake `fetch`   | 4       | 2    | 1       | Adopt; Reject Toxiproxy and failpoints                              |
+| Layer                            | Now                    | Candidate for this code                                        | Benefit | Cost | Days    | Decision                                                                         |
+| -------------------------------- | ---------------------- | -------------------------------------------------------------- | ------- | ---- | ------- | -------------------------------------------------------------------------------- |
+| L0 Static                        | syntax check, prettier | `tsc --checkJs` on contracts and adapters; clippy on `native/` | 2       | 2    | 1       | Optimize (clippy), Defer (tsc: needs JSDoc types)                                |
+| L1 Unit and regression           | 110 tests, 97.9% lines | Keep `node:test`                                               | 4       | 1    | per fix | Retain                                                                           |
+| L2 Property                      | none                   | fast-check                                                     | 4       | 2    | 1.5     | Adopt                                                                            |
+| L3 Stateful                      | none                   | fast-check arrays against a model                              | 3       | 2    | 1       | Adopt for evidence only                                                          |
+| L4 Fuzzing                       | none                   | fast-check strings (PR); Jazzer.js 2 (manual)                  | 2       | 3    | 0.5     | Partition: properties in PR, Jazzer by hand when `shell.js` changes              |
+| L5 Concurrency                   | none                   | Process-level test of the lock; `fc.scheduler` for Runtime     | 2       | 1    | 0.5     | Adopt those; Reject Loom, Shuttle                                                |
+| L6 Symbolic, model checking      | none                   | TLA+, Quint, Stateright, Kani, CrossHair                       | 1       | 4    | 5+      | Reject                                                                           |
+| L7 Constraint solving            | none                   | Z3, cvc5, Varisat                                              | 0       | 4    | -       | Not applicable                                                                   |
+| L8 Formal                        | none                   | gdp-wired, Verus, Creusot, Lean 4                              | 1       | 5    | 5+      | Reject                                                                           |
+| L9 Mutation                      | none                   | StrykerJS                                                      | 2       | 3    | 0.5     | Defer in CI: 94 min for five files. Run by hand on `evidence.js` and `contracts` |
+| L10 Differential and metamorphic | forge fixtures         | bash and git as references; Git against JJ                     | 5       | 2    | 1.5     | Adopt                                                                            |
+| L11 Fault injection              | none                   | Kill and errno injection by wrapping `node:fs`; fake `fetch`   | 4       | 2    | 1       | Adopt; Reject Toxiproxy and failpoints                                           |
 
 Cross-cutting: integrity and supply chain (see [supply-chain-and-skills.md](supply-chain-and-skills.md)); platform compatibility is already covered by the CI matrix; performance regression is Defer (no measured problem).
 

@@ -36,7 +36,7 @@ Total about 9.5 days.
 
 **WP7.** New: `tests/guard-differential.test.js`, `tests/evidence-model.test.js`, `tests/properties.test.js`, `tests/helpers/bash-oracle.js`, from the harnesses. Root `package.json`: fast-check in `devDependencies`; `package-lock.json` updated (`npm ci --offline` needs it in the cache, so CI's install step must allow the fetch). Keep run counts small in PRs (the 400-run model test took 83 s; 60 runs is about 12 s).
 
-**WP8.** New `tests/faults.test.js` and `tests/helpers/fault-fs.js`. In `evidence.js`, rethrow `EEXIST` and JSON errors with the path and the recovery step from the README. Do not take over stale locks.
+**WP8.** New `tests/faults.test.js` and `tests/helpers/fault-fs.js`. In `evidence.js`, rethrow `EEXIST` and JSON errors with the path and the recovery step from the README. Do not take over stale locks. Add the tests mutation testing showed missing: a record whose author equals its verifier, a record dated in the future (`evidence.js` lines 34 to 47), and the `stackDepth` and repository path bounds.
 
 **WP9.** `packages/jj/index.js` (line 171): remove the new directory when `add` fails, only if empty. `packages/core/runtime.js` (line 23): clear `slot.loading` when it rejects, if question 3 says retry.
 
