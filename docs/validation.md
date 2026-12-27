@@ -25,6 +25,7 @@ At 31e0901, `npm test` runs 63 cases. Without jj on PATH, 3 JJ cases skip; CI se
 - Forgejo commit status paging: up to twenty pages of 50, read until one is empty, because Gitea and Forgejo compute the combined state from the returned page only. Checked against a local Gitea 1.27.3 with 31 and 60 statuses, one failing; Forgejo itself has not been run.
 - Bitbucket head hashes: the live API abbreviates `source.commit.hash` to 12 characters, so `pull` reads the commit to get all 40 before comparing. The abbreviation was checked against the public API; the fixed adapter was run against fixtures only.
 - The guard against real bash: a generator of 18,000 commands run with recording stand-ins for the CLIs (research harness, not part of `npm test`). It found redirection, brace and variable forms that opened a request unrefused; one deliberately obfuscated form remains, with the program and both subcommands built at run time.
+- Azure DevOps `latestOnly` for commit statuses: added from the API reference, not confirmed against a live organization.
 - The Azure DevOps `threads` action.
 - The GitLab merge request guard, including clustered `-R` flags, continued lines, wrapped calls and host-prefixed paths that it must refuse.
 - The shell reader behind every guard (`tests/guard.test.js`): quotes, `$'...'`, words the shell rewrites, substitutions, `bash -c` strings, wrappers and redirections, here-documents, scripts behind options and wrappers, placeholders added at run time, long input, and per forge the bypasses and false blocks found in two reviews.

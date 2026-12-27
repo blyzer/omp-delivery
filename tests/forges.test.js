@@ -428,3 +428,26 @@ test("Bitbucket expands the abbreviated head hash before comparing", async () =>
     );
   }
 });
+
+test("Azure reads only the latest status of each context", async () => {
+  const requests = fixture("dev.azure.com", [
+    {
+      lastMergeSourceCommit: { commitId: "a" },
+      sourceRefName: "refs/heads/topic",
+      targetRefName: "refs/heads/main",
+      status: "active",
+    },
+    { value: [{ state: "succeeded" }] },
+    { defaultBranch: "refs/heads/main" },
+  ]);
+  const urls = [];
+  const inner = requests.fetch;
+  requests.fetch = (url, options) => {
+    urls.push(new URL(url));
+    return inner(url, options);
+  };
+  await azure({ repo: "org/project/repo" }).pull({ pr: 1 }, requests);
+  const statuses = urls.find((u) => u.pathname.endsWith("/statuses"));
+  assert.equal(statuses.searchParams.get("latestOnly"), "true");
+  assert.equal(statuses.searchParams.get("api-version"), "7.1");
+});
