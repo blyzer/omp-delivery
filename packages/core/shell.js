@@ -68,6 +68,9 @@ function ansi(body) {
     .split("\0")[0];
 }
 
+const CASE = /case\s+(?:"[^"]*"|'[^']*'|[^\s;&|()'"]+)\s+in\s/y;
+const ESAC = /esac(?![\w-])/y;
+
 // The end of a $(...) or `...` substitution starting at `i`, and its text.
 function substitution(text, i) {
   if (text[i] === "`") {
@@ -75,8 +78,10 @@ function substitution(text, i) {
     while (j < text.length && text[j] !== "`") j += text[j] === "\\" ? 2 : 1;
     return [text.slice(i + 1, j), j + 1];
   }
-  // $( ... ): count parentheses outside quotes.
+  // $( ... ): count parentheses outside quotes. The ")" that ends a case
+  // pattern closes nothing.
   let depth = 0;
+  const cases = [];
   for (let j = i + 1; j < text.length; j++) {
     const ch = text[j];
     if (ch === "\\") j++;
@@ -86,7 +91,15 @@ function substitution(text, i) {
       j++;
       while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
     } else if (ch === "(") depth++;
-    else if (ch === ")" && --depth === 0) return [text.slice(i + 2, j), j + 1];
+    else if (ch === ")") {
+      if (cases.at(-1) !== depth && --depth === 0)
+        return [text.slice(i + 2, j), j + 1];
+    } else if (/[ce]/.test(ch) && /[\s;&|(){}]/.test(text[j - 1])) {
+      CASE.lastIndex = j;
+      ESAC.lastIndex = j;
+      if (CASE.test(text)) cases.push(depth);
+      else if (ESAC.test(text)) cases.pop();
+    }
   }
   return [text.slice(i + 2), text.length];
 }

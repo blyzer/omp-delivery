@@ -182,6 +182,8 @@ test("a program that cannot be read is refused", async () => {
     "$(echo gh) pr$U create",
     "$(echo gh) pr `echo create`",
     "`echo gh` $(echo pr) create",
+    "echo $(case a in a) env gh$U pr create;; esac)",
+    "x=$(case $y in (a) :;; *) env gh$U pr create;; esac)",
     "echo pr create | xargs gh",
   ];
   assert.deepEqual(await verdicts(commands), all(commands, true));
