@@ -123,7 +123,7 @@ test("commands are split into words as the shell splits them", () => {
 
 const github = () =>
   delivery({
-    root: "/nonexistent",
+    root: join(tmpdir(), "nonexistent"),
     forge: "github",
     repo: "o/r",
     protectPR: true,
@@ -527,7 +527,7 @@ test("the GitLab guard covers OMP's gitlab tool", async (t) => {
 
 test('eval: "block" refuses every eval call, and only when asked', async () => {
   const config = {
-    root: "/nonexistent",
+    root: join(tmpdir(), "nonexistent"),
     forge: "github",
     repo: "o/r",
     protectPR: true,

@@ -1,4 +1,6 @@
 import test from "node:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { delivery } from "omp-delivery-core";
@@ -134,7 +136,7 @@ test(
     const run = bash();
     t.after(run.dispose);
     const { guard } = delivery({
-      root: "/nonexistent",
+      root: join(tmpdir(), "nonexistent"),
       forge: "github",
       repo: "o/r",
       protectPR: true,
