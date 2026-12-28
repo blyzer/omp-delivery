@@ -41,7 +41,10 @@ export function create(c) {
       const revision = p.lastMergeSourceCommit.commitId;
       const checks = await get(
         ctx,
-        "/commits/" + encodeURIComponent(revision) + "/statuses",
+        // Without latestOnly, a failure stays listed after a passing re-run.
+        "/commits/" +
+          encodeURIComponent(revision) +
+          "/statuses?latestOnly=true",
       );
       const repo = needsTrunk(c)
         ? await optional(ctx, () => get(ctx, ""))

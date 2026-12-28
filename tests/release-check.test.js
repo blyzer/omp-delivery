@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { releaseProblems } from "../scripts/release-check.js";
+import { alreadyPublished, releaseProblems } from "../scripts/release-check.js";
 
 function workspace(root, packages) {
   const dir = mkdtempSync(join(tmpdir(), "release-"));
@@ -82,4 +82,18 @@ test("the repository itself is consistent", () => {
     releaseProblems(fileURLToPath(new URL("..", import.meta.url))),
     [],
   );
+});
+
+test("a resumed publish skips only the same content", () => {
+  const view = (status, stdout) => ({ status, stdout });
+  const state = (v) => alreadyPublished("a@1.0.0", "sha512-x", v);
+  assert.equal(state(view(0, '"sha512-x"')), true);
+  assert.equal(state(view(0, "")), false);
+  assert.equal(state(view(1, '{"error":{"code":"E404"}}')), false);
+  assert.throws(() => state(view(0, '"sha512-y"')), /different content/);
+  assert.throws(
+    () => state(view(1, '{"error":{"code":"E500"}}')),
+    /Cannot read/,
+  );
+  assert.throws(() => state(view(1, "not json")), /Cannot read/);
 });

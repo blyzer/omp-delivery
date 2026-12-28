@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,8 +33,23 @@ jobs:
             echo "Run a real publish from a v<version> tag, not $GITHUB_REF_NAME." >&2
             exit 1
           fi
-      - run: npm ci --offline --ignore-scripts
+      - name: Require a passing Delivery run for this commit
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+          if [ "$passed" = "0" ]; then
+            echo "No successful Delivery run for $GITHUB_SHA." >&2
+            exit 1
+          fi
+      - uses: ./.github/actions/setup-jj
+        timeout-minutes: 10
+      - run: jj --version
+      - run: npm ci --ignore-scripts
       - run: npm run check
+        env:
+          DELIVERY_REQUIRE_JJ: "1"
       - run: npm run test:packages
       - name: Publish packages
         env:

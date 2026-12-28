@@ -9,3 +9,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: "/native"
+    schedule:
+      interval: weekly

@@ -17,7 +17,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { releaseProblems } from "./release-check.js";
+import { alreadyPublished, releaseProblems } from "./release-check.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const REGISTRY = "https://registry.npmjs.org/";
@@ -130,7 +130,35 @@ for (const dir of PUBLISH_ORDER) {
   if (dryRun) publishArgs.push("--dry-run");
   if (provenance) publishArgs.push("--provenance");
 
-  console.log(`\n→ ${pkg.name}@${pkg.version}`);
+  const spec = `${pkg.name}@${pkg.version}`;
+  console.log(`\n→ ${spec}`);
+  // A publish that stopped part way is resumed by running it again.
+  if (!dryRun) {
+    const [{ integrity }] = JSON.parse(
+      run(["npm", "pack", "--dry-run", "--json"], pkgPath, env),
+    );
+    const view = spawnSync(
+      "npm",
+      ["view", spec, "dist.integrity", "--json", "--registry", REGISTRY],
+      { cwd: pkgPath, env, encoding: "utf8" },
+    );
+    let published;
+    try {
+      published = alreadyPublished(spec, integrity, view);
+    } catch (e) {
+      fail(e.message);
+    }
+    if (published) {
+      console.log("already published with the same content");
+      results.push({
+        name: pkg.name,
+        version: pkg.version,
+        status: "already-published",
+        registry: REGISTRY,
+      });
+      continue;
+    }
+  }
   const out = run(publishArgs, pkgPath, env);
   if (out) console.log(out);
   results.push({

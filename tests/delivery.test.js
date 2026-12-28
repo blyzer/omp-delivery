@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { Runtime, delivery } from "omp-delivery-core";
-import { remote } from "omp-delivery-contracts";
+import {
+  maxStackDepth,
+  project,
+  remote,
+  stackDepth,
+} from "omp-delivery-contracts";
 import { provider } from "omp-delivery-fabric";
 
 function repo(t) {
@@ -615,6 +620,9 @@ test("disabled providers stay unloaded and failed gates stop subsequent actions"
 });
 test("normalizes SSH and rejects ambiguous remotes", () => {
   assert.equal(remote("ssh://git@github.com:22/a/b.git"), "github.com/a/b");
+  assert.equal(remote("https://github.com:22/a/b"), "github.com/a/b");
+  assert.equal(remote("git@github.com:a/b.git"), "github.com/a/b");
+  assert.equal(remote("git@github.com:22/a/b"), "github.com/22/a/b");
   for (const url of [
     "file:///tmp/r",
     "https://github.com/a/../r",
@@ -865,4 +873,14 @@ test("only the JJ stack action takes a depth", async (t) => {
     jjApp.invoke("stack", { depth: 0 }, { cwd }),
     /Stack depth must be an integer/,
   );
+});
+
+test("stack depth and repository paths are bounded", () => {
+  assert.equal(stackDepth(1), 1);
+  assert.equal(stackDepth(maxStackDepth), maxStackDepth);
+  for (const x of [0, maxStackDepth + 1, 1.5, "2"])
+    assert.throws(() => stackDepth(x), /Stack depth/);
+  assert.equal(project("a/b/c"), "a/b/c");
+  for (const x of ["a", "/a/b", "a/b/", "a/../b", "a/./b", "a b/c", 1])
+    assert.throws(() => project(x), /Invalid repository path/);
 });

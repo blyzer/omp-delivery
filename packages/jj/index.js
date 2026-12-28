@@ -158,7 +158,7 @@ export async function workspace(ctx, parent, options = {}) {
     "Missing JJ workspace provider",
   );
   ctx.signal?.throwIfAborted();
-  const { mkdtemp, realpath } = await import("node:fs/promises");
+  const { mkdtemp, realpath, rmdir } = await import("node:fs/promises");
   const { join, isAbsolute, relative, sep } = await import("node:path");
   const { randomUUID } = await import("node:crypto");
   const root = await realpath(await resolver(options, ctx).read("root"));
@@ -171,30 +171,36 @@ export async function workspace(ctx, parent, options = {}) {
   const dir = await mkdtemp(join(base, "delivery-jj-"));
   const name = "delivery-" + randomUUID();
   const cwd = join(dir, "workspace");
-  if (add)
-    check(
-      (await add({
-        cwd: ctx.cwd,
-        signal: ctx.signal,
+  try {
+    if (add)
+      check(
+        (await add({
+          cwd: ctx.cwd,
+          signal: ctx.signal,
+          name,
+          path: cwd,
+          revision: "@",
+          colocate: false,
+        })) === true,
+        "JJ workspace creation failed",
+      );
+    else
+      await jj(
+        ctx,
+        "workspace",
+        "add",
+        "--no-colocate",
+        "--name",
         name,
-        path: cwd,
-        revision: "@",
-        colocate: false,
-      })) === true,
-      "JJ workspace creation failed",
-    );
-  else
-    await jj(
-      ctx,
-      "workspace",
-      "add",
-      "--no-colocate",
-      "--name",
-      name,
-      "-r",
-      "@",
-      cwd,
-    );
+        "-r",
+        "@",
+        cwd,
+      );
+  } catch (e) {
+    // Remove the new directory, but only while nothing was put in it.
+    await rmdir(dir).catch(() => {});
+    throw e;
+  }
   let releasing;
   return {
     cwd,

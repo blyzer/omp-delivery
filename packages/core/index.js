@@ -179,6 +179,9 @@ export function delivery(options, overrides = {}) {
       ["github", "gitlab", "forgejo", "azure"].includes(c.forge),
       "PR interception currently requires GitHub, GitLab, Forgejo or Azure",
     );
+  // eval runs code that can start processes the guard never sees.
+  check(c.eval === undefined || c.eval === "block", 'eval may only be "block"');
+  check(c.eval === undefined || c.protectPR, 'eval: "block" needs protectPR');
   const needsForge =
     [...actions].some(
       (a) =>
@@ -726,12 +729,16 @@ export function delivery(options, overrides = {}) {
   // The calls of `tool` in a Bash command, each with what it does.
   function guarded(command, tool) {
     return calls(command)
-      .filter((call) => call.program === tool || call.overflow)
+      .filter((call) => call.program === tool || call.overflow || call.unread)
       .map((call) => ({
         ...call,
-        does: call.overflow
-          ? unknown
-          : action(tool, call.args, call.indirect === "args", call.holders),
+        does:
+          call.overflow ||
+          call.unread ||
+          // Run by a runner with no subcommand: its input supplies one.
+          (call.fed && call.args.every((w) => w.text.startsWith("-")))
+            ? unknown
+            : action(tool, call.args, call.indirect === "args", call.holders),
       }));
   }
   // The project named by -R/--repo. pflag lets the last -R win and accepts
@@ -802,9 +809,38 @@ export function delivery(options, overrides = {}) {
     ? async (event, ctx) => {
         const input = event.input ?? {};
         const refuse = (reason) => ({ block: true, reason });
+        if (c.eval === "block" && event.toolName === "eval")
+          return refuse(
+            "eval is blocked while pull requests are guarded: use bash, which is checked",
+          );
         if (c.forge === "gitlab") {
-          if (event.toolName !== "bash") return;
           const pinned = "https://" + c.host + "/" + c.repo;
+          // OMP's gitlab tool opens merge requests through glab. Without
+          // `repo`, glab picks the project from the checkout.
+          if (event.toolName === "gitlab") {
+            if (input.op !== "mr_create") return;
+            try {
+              const repo = typeof input.repo === "string" ? input.repo : "";
+              // A host without a dot or port is read as a group name.
+              check(
+                pinnedGitLab(repo) ||
+                  (/[.:]/.test(c.host) && pinnedGitLab("https://" + repo)),
+                "Pass repo " + pinned + " to the gitlab tool",
+              );
+              check(
+                !["GITLAB_API_HOST", "API_PROTOCOL", "GLAB_API_PROTOCOL"].some(
+                  (name) => process.env[name],
+                ),
+                "Unset GITLAB_API_HOST and GLAB_API_PROTOCOL to open merge requests",
+              );
+              scope(ctx);
+              await target(ctx);
+            } catch (e) {
+              return refuse(e.message);
+            }
+            return;
+          }
+          if (event.toolName !== "bash") return;
           const found = guarded(input.command, "glab");
           for (const { args, does } of found) {
             if (does?.kind === "unknown")

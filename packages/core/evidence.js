@@ -23,6 +23,12 @@ export async function evidence(action, c, ctx, snapshot, pull, checkRunner) {
       return JSON.parse(await readFile(file, "utf8"));
     } catch (e) {
       if (e.code === "ENOENT") return null;
+      if (e instanceof SyntaxError)
+        throw new Error(
+          "Unreadable evidence record " +
+            file +
+            ": delete it and claim the revision again",
+        );
       throw e;
     }
   };
@@ -98,7 +104,17 @@ export async function evidence(action, c, ctx, snapshot, pull, checkRunner) {
     "Configure trusted check argv arrays",
   );
   await mkdir(c.stateDir, { recursive: true, mode: 0o700 });
-  await mkdir(file + ".lock");
+  try {
+    await mkdir(file + ".lock");
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    // The lock is never taken over: its owner may still be running.
+    throw new Error(
+      "Evidence is locked by " +
+        file +
+        ".lock. If no claim or verify is running, remove that directory",
+    );
+  }
   const save = async (record) => {
     const tmp = file + ".lock/next";
     await writeFile(tmp, JSON.stringify(record), { mode: 0o600 });

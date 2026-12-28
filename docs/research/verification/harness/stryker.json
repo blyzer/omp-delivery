@@ -1,0 +1,16 @@
+{
+  "testRunner": "command",
+  "commandRunner": { "command": "node --test tests/*.test.js" },
+  "mutate": [
+    "packages/core/evidence.js",
+    "packages/core/stack.js",
+    "packages/core/runtime.js",
+    "packages/core/shell.js",
+    "packages/contracts/index.js"
+  ],
+  "reporters": ["clear-text", "json"],
+  "concurrency": 4,
+  "timeoutMS": 30000,
+  "coverageAnalysis": "off",
+  "inPlace": true
+}

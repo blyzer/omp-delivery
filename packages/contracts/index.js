@@ -43,11 +43,12 @@ export function endpoint(host, path) {
 }
 export function remote(url) {
   const m =
-    /^(?:https:\/\/(?:[^/@\s]+@)?|ssh:\/\/git@|git@)([\w.-]+)(?::22)?[/:]([\w./-]+?)\/?$/i.exec(
+    // In the scp form, git@host:22/x, "22" is part of the path, not a port.
+    /^(?:(?:https:\/\/(?:[^/@\s]+@)?|ssh:\/\/git@)([\w.-]+)(?::22)?|git@([\w.-]+))[/:]([\w./-]+?)\/?$/i.exec(
       url,
     );
   check(m, "Unsupported remote URL");
-  return endpoint(m[1], m[2].replace(/\.git$/i, ""));
+  return endpoint(m[1] ?? m[2], m[3].replace(/\.git$/i, ""));
 }
 export function ci(states) {
   if (!states.length) return "missing";

@@ -1,0 +1,9 @@
+{
+  "name": "delivery-verification-harness",
+  "private": true,
+  "type": "module",
+  "description": "Research harnesses; not part of the workspace or its tests.",
+  "devDependencies": {
+    "fast-check": "4.11.1"
+  }
+}

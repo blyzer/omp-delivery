@@ -8,6 +8,27 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 /** @returns {string[]} problems; empty when the release is consistent. */
+// Whether the registry already holds this version. `view` is the result of
+// `npm view name@version dist.integrity --json`. A version published from
+// other content cannot be resumed.
+export function alreadyPublished(spec, integrity, view) {
+  let answer;
+  try {
+    answer = JSON.parse(view.stdout || "null");
+  } catch {
+    answer = undefined;
+  }
+  if (answer?.error?.code === "E404") return false;
+  if (view.status !== 0 || answer === undefined)
+    throw new Error("Cannot read " + spec + " from the registry");
+  if (answer === null) return false;
+  if (answer !== integrity)
+    throw new Error(
+      spec + " is already published with different content; bump the version",
+    );
+  return true;
+}
+
 export function releaseProblems(root, { tags, requireTag = false } = {}) {
   const read = (file) => JSON.parse(readFileSync(file, "utf8"));
   const version = read(join(root, "package.json")).version;

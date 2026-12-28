@@ -4,10 +4,10 @@ An opt-in set of delivery checks for Oh My Pi. Run with standalone OMP, through 
 
 ## Quick start
 
-Supported OMP releases are 19.2.1 through the latest 19.x (CI tests 19.2.1 and 19.6.1); the `omp` and `fabric` packages declare this as an optional peer dependency. Use a recent Bun for OMP and Node 22+ for the portable npm workspace. From the extracted repository run
+Supported OMP releases are 19.2.1 through the latest 19.x (CI tests 19.2.1, 19.6.1 and 19.8.14); the `omp` and `fabric` packages declare this as an optional peer dependency. Use a recent Bun for OMP and Node 22+ for the portable npm workspace. From the extracted repository run
 
 ```sh
-npm ci --offline --ignore-scripts
+npm ci --ignore-scripts
 npm run check
 ```
 
@@ -18,11 +18,13 @@ omp plugin install omp-delivery-omp
 # or: omp plugin install omp-delivery-fabric
 ```
 
+`npm run check` includes property tests, a model of the evidence rules, and a comparison of the PR guard with real bash (skipped on Windows).
+
 Run `npm run test:packages` to build and install local tarballs offline in a temporary directory. It checks both entry points with only core and contracts installed, then checks the full package set. The test does not publish anything.
 
 Git works with the entry point alone. For JJ or a forge, install the corresponding adapter (for example, `omp-delivery-jj` or `omp-delivery-github`) in the same dependency tree as core. The workspace setup above links all adapters.
 
-From this repo, `npm run publish:packages` dry-runs a publish; `npm run publish:packages:yes` publishes when `NODE_AUTH_TOKEN` or `NPM_TOKEN` is set. The Publish workflow mirrors that via the `NPM_TOKEN` GitHub Actions secret. Both refuse a real publish unless HEAD carries the tag `v<version>`, every package shares the root version and internal dependencies pin it exactly; the workflow also requires being run from that tag and adds npm provenance. The Git `version` action ([versioning](docs/versioning.md)) suggests the next version.
+From this repo, `npm run publish:packages` dry-runs a publish; `npm run publish:packages:yes` publishes when `NODE_AUTH_TOKEN` or `NPM_TOKEN` is set. The Publish workflow mirrors that via the `NPM_TOKEN` GitHub Actions secret. Both refuse a real publish unless HEAD carries the tag `v<version>`, every package shares the root version and internal dependencies pin it exactly; the workflow also requires being run from that tag and a successful Delivery run for its commit, and adds npm provenance. A publish that stopped part way can be run again: versions already on the registry with the same content are skipped. The Git `version` action ([versioning](docs/versioning.md)) suggests the next version.
 
 Keep the workspace and its linked packages together for local development. Select **one** entry point, either `packages/omp/index.js` for OMP tools or `packages/fabric/index.js` for a Fabric provider. Configure the absolute entry path in OMP's extensions list or start a session with the command below. Use a trusted private config outside the repository being analyzed. Edit the example's root and repository before enabling writes or verification.
 
@@ -82,7 +84,7 @@ Evidence lives under `~/.omp/delivery-evidence` by default. The latest record pe
 
 ## Target protection
 
-`protectPR: true` installs a hook that checks pull and merge request creation for GitHub, GitLab, Forgejo and Azure DevOps. It requires an explicit pinned destination and agreement between origin fetch and push URLs. On GitHub, Bash calls that open a pull request are blocked and directed to the checked `github` tool. On GitLab, `glab mr create` is allowed only with `-R` set to the pinned project's full URL, and `glab api` calls that create a merge request are blocked. On Forgejo, tea cannot be pinned to a host from the command line, so `tea pr create` and `tea api` calls that create a pull request are blocked. On Azure DevOps, `az repos pr create` is allowed only with `--organization`, `--project` and `--repository` all set to the pinned values, and `az devops invoke` or `az rest` calls that create a pull request are blocked. Bitbucket has read-side target validation only, and enabling `protectPR` for it is an error. The hook applies to the host session and is not a general permission system. See [Pull request guard](docs/guard.md) for the exact rules, examples and limits.
+`protectPR: true` installs a hook that checks pull and merge request creation for GitHub, GitLab, Forgejo and Azure DevOps. It requires an explicit pinned destination and agreement between origin fetch and push URLs. On GitHub, Bash calls that open a pull request are blocked and directed to the checked `github` tool. On GitLab, `glab mr create` is allowed only with `-R` set to the pinned project's full URL, and `glab api` calls that create a merge request are blocked. On Forgejo, tea cannot be pinned to a host from the command line, so `tea pr create` and `tea api` calls that create a pull request are blocked. On Azure DevOps, `az repos pr create` is allowed only with `--organization`, `--project` and `--repository` all set to the pinned values, and `az devops invoke` or `az rest` calls that create a pull request are blocked. Bitbucket has read-side target validation only, and enabling `protectPR` for it is an error. The hook does not see processes started by code in the `eval` tool; add `eval: "block"` to refuse that tool too. The hook applies to the host session and is not a general permission system. See [Pull request guard](docs/guard.md) for the exact rules, examples and limits.
 
 ## Pipelines and replacement
 
@@ -93,7 +95,7 @@ Use the JJ package's programmatic `workspace(ctx, parent)` to create a named wor
 ## Validation
 
 - `npm run check` checks syntax and runs Node tests. JJ tests require jj on PATH and otherwise skip.
-- `npm run format` formats the repository with Prettier 3.8.1, and `npm run format:check` verifies it, as CI does. Both fetch the pinned Prettier through npx, so the workspace keeps no external dependencies and `npm ci --offline` still works.
+- `npm run format` formats the repository with Prettier 3.8.1, and `npm run format:check` verifies it, as CI does. Both fetch the pinned Prettier through npx, so it is not a dependency of the workspace. The published packages have no external dependencies; the tests use `fast-check`, a development dependency, so `npm ci` needs the registry or a filled cache.
 - `bun scripts/host-test.js /path/to/omp-fabric` loads both entries through OMP's actual extension loader with fixture sessions and invokes a tool and a Fabric registry action. The checkout needs installed dependencies.
 - `node scripts/live.js /checkout owner/repo 16` reads the local checkout and actual PR status.
 - `node scripts/bench.js /checkout` measures warmed status and snapshot operations separately.

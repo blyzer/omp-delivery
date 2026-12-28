@@ -33,6 +33,11 @@ export class Runtime {
           }
         slot.instance = instance;
         return instance;
+      })
+      .catch((e) => {
+        // A failed load is not kept: the next call tries again.
+        slot.loading = undefined;
+        throw e;
       });
     return slot.loading;
   }
